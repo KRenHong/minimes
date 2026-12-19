@@ -24,4 +24,15 @@ public class RecipeVersion
     public required string CreatedBy { get; set; }
 
     public Recipe Recipe { get; set; } = null!;
+
+    // R15: the same rule as the database check constraint. Checking it here as well gives the
+    // user a readable message instead of a SQL error.
+    public static void CheckLimits(decimal lsl, decimal lcl, decimal target, decimal ucl, decimal usl)
+    {
+        var inOrder = lsl <= lcl && lcl <= target && target <= ucl && ucl <= usl;
+        if (!inOrder)
+        {
+            throw new DomainException("The limits must be in this order: LSL ≤ LCL ≤ target ≤ UCL ≤ USL.");
+        }
+    }
 }

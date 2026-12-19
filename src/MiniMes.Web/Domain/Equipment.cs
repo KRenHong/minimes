@@ -15,4 +15,23 @@ public class Equipment
 
     public List<EquipmentQualification> Qualifications { get; } = [];
     public List<EquipmentEvent> Events { get; } = [];
+
+    // R2: needs Qualifications to be loaded.
+    public bool IsQualifiedFor(RouteStep step)
+    {
+        return Qualifications.Any(q => q.RouteStepId == step.Id);
+    }
+
+    // R5: a machine that gave a failed measurement runs nothing until an engineer checks it.
+    public void Block(string userName, string comment, DateTime utcNow)
+    {
+        NeedsCheck = true;
+        Events.Add(new EquipmentEvent
+        {
+            Type = EquipmentEventType.Blocked,
+            Timestamp = utcNow,
+            UserName = userName,
+            Comment = comment
+        });
+    }
 }

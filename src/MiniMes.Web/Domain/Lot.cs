@@ -1,8 +1,13 @@
+using System.Globalization;
+
 namespace MiniMes.Web.Domain;
 
 // A group of wafers that moves through the route together.
 public class Lot
 {
+    // The user name on events that the MES writes by itself.
+    private const string SystemUser = "system";
+
     public int Id { get; set; }
     public required string LotNumber { get; set; }
     public int ProductId { get; set; }
@@ -32,4 +37,348 @@ public class Lot
     public RecipeVersion? CurrentRecipeVersion { get; set; }
     public List<LotEvent> Events { get; } = [];
     public List<DispositionRequest> DispositionRequests { get; } = [];
+
+    // R1: the next "L" + 4 digits. lastLotNumber is the highest existing number, or null when
+    // there are no lots yet.
+    public static string GetNextLotNumber(string? lastLotNumber)
+    {
+        var last = lastLotNumber is null ? 0 : int.Parse(lastLotNumber[1..], CultureInfo.InvariantCulture);
+        return $"L{last + 1:D4}";
+    }
+
+    // R1: 1 to 25 wafers; the lot starts Waiting at the first step of the route.
+    public static Lot Create(
+        string lotNumber, int waferCount, Route route,
+        string userName, EventSource source, DateTime utcNow)
+    {
+        if (waferCount < 1 || waferCount > 25)
+        {
+            throw new DomainException("Wafer count must be a whole number from 1 to 25.");
+        }
+
+        var firstStep = route.GetFirstStep();
+        var lot = new Lot
+        {
+            LotNumber = lotNumber,
+            ProductId = route.ProductId,
+            WaferCount = waferCount,
+            Status = LotStatus.Waiting,
+            CreatedAt = utcNow
+        };
+        lot.SetCurrentStep(firstStep);
+        lot.Events.Add(new LotEvent
+        {
+            Type = LotEventType.Created,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = firstStep.Id
+        });
+        return lot;
+    }
+
+    // R2: needs CurrentStep with its recipe and versions, CurrentEquipment, and the chosen
+    // machine with its qualifications. The order of the checks decides which message wins.
+    public void TrackIn(int stepSequence, Equipment machine, string userName, EventSource source, DateTime utcNow)
+    {
+        if (Status == LotStatus.OnHold)
+        {
+            throw new DomainException($"{LotNumber} is on hold. An engineer must release, rework or scrap it first.");
+        }
+
+        if (Status == LotStatus.Completed || Status == LotStatus.Scrapped)
+        {
+            throw new DomainException($"{LotNumber} is {Status.ToString().ToLowerInvariant()}, so it cannot be tracked in.");
+        }
+
+        if (Status == LotStatus.InProcess)
+        {
+            throw new DomainException($"{LotNumber} is already in process on {GetLoaded(CurrentEquipment).Code}. Track it out first.");
+        }
+
+        var step = GetLoaded(CurrentStep);
+
+        // R2: a lot can only be tracked in at its current step.
+        if (stepSequence < step.Sequence)
+        {
+            throw new DomainException($"Rejected: step {stepSequence} is already done for {LotNumber}. Repeating a step needs an engineer’s rework decision.");
+        }
+
+        if (stepSequence > step.Sequence)
+        {
+            throw new DomainException($"Rejected: {LotNumber} is at step {step.Sequence}. Skipping to step {stepSequence} is not allowed.");
+        }
+
+        if (!machine.IsQualifiedFor(step))
+        {
+            throw new DomainException($"Rejected: {machine.Code} is not qualified for step {step.Sequence}.");
+        }
+
+        if (machine.NeedsCheck)
+        {
+            throw new DomainException($"Rejected: {machine.Code} is blocked until an engineer checks it (Tools & SPC page).");
+        }
+
+        // R2: the lot keeps this version until it is tracked out, whatever is activated meanwhile.
+        var version = step.Recipe.GetActiveVersion();
+
+        Status = LotStatus.InProcess;
+        CurrentEquipment = machine;
+        CurrentEquipmentId = machine.Id;
+        CurrentRecipeVersion = version;
+        CurrentRecipeVersionId = version.Id;
+
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.TrackIn,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = step.Id,
+            EquipmentId = machine.Id,
+            RecipeVersionId = version.Id,
+            RecipeName = step.Recipe.Name,
+            RecipeVersion = version.Version
+        });
+    }
+
+    // R3: needs CurrentStep with its recipe, CurrentEquipment, CurrentRecipeVersion, and the
+    // route with all its steps. After a Fail, the caller also asks every other lot to
+    // HoldForContainment (R5), because one lot cannot see the others.
+    public MeasurementResult TrackOut(
+        decimal measurement, Route route,
+        string userName, EventSource source, DateTime utcNow)
+    {
+        if (Status != LotStatus.InProcess)
+        {
+            throw new DomainException("Only a lot that is in process can be tracked out.");
+        }
+
+        var step = GetLoaded(CurrentStep);
+        var machine = GetLoaded(CurrentEquipment);
+
+        // R3: the version the lot started with, not the one that is active now.
+        var version = GetLoaded(CurrentRecipeVersion);
+        var result = MeasurementClassifier.Classify(measurement, version);
+
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.TrackOut,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = step.Id,
+            EquipmentId = machine.Id,
+            RecipeVersionId = version.Id,
+            RecipeName = step.Recipe.Name,
+            RecipeVersion = version.Version,
+            Measurement = measurement,
+            Result = result,
+            LslAtTime = version.Lsl,
+            LclAtTime = version.Lcl,
+            UclAtTime = version.Ucl,
+            UslAtTime = version.Usl
+        });
+
+        if (result == MeasurementResult.Fail)
+        {
+            // R5: the lot stays at the same step, on hold, and the machine is blocked.
+            var reason = $"{version.MeasurementName} {FormatNumber(measurement)} {version.Unit} is outside spec "
+                + $"{FormatNumber(version.Lsl)}–{FormatNumber(version.Usl)} {version.Unit} on {machine.Code}.";
+            PutOnHold(HoldKind.Fail, reason, $"Auto hold: {reason}", machine, utcNow);
+            machine.Block(SystemUser, $"{LotNumber}: {reason}", utcNow);
+        }
+        else
+        {
+            // R4: a Warning never holds the lot.
+            LeaveMachine();
+            MoveToNextStep(route, utcNow);
+        }
+
+        return result;
+    }
+
+    // R5: needs Events. Returns true when the lot was held, so the caller can list the held
+    // lots. The failed lot itself is already OnHold, so asking it changes nothing.
+    public bool HoldForContainment(Equipment machine, string failedLotNumber, DateTime utcNow)
+    {
+        // Every lot has at least its Created event (R1), so no events means they were not loaded.
+        // Without this check the lot would look as if it never ran on the machine.
+        if (Events.Count == 0)
+        {
+            throw new InvalidOperationException($"{LotNumber} was loaded without its Events.");
+        }
+
+        var isActive = Status == LotStatus.Waiting || Status == LotStatus.InProcess;
+        var ranOnMachine = Events.Any(e => e.Type == LotEventType.TrackOut && e.EquipmentId == machine.Id);
+        if (!isActive || !ranOnMachine)
+        {
+            return false;
+        }
+
+        var reason = $"Containment: this lot also ran on {machine.Code}, which just failed {failedLotNumber}. Check it before it continues.";
+        PutOnHold(HoldKind.Containment, reason, reason, machine, utcNow);
+        return true;
+    }
+
+    // R6: needs CurrentStep, DispositionRequests, and the route with all its steps.
+    public void Release(string reason, Route route, string userName, EventSource source, DateTime utcNow)
+    {
+        CheckDecision(reason);
+
+        // Read before EndHold clears it.
+        var wasFail = HoldKind == HoldKind.Fail;
+        EndHold(LotEventType.Release, reason, userName, source, utcNow);
+
+        if (wasFail)
+        {
+            // R6: the step was finished, and the engineer accepts its result.
+            MoveToNextStep(route, utcNow);
+        }
+        else
+        {
+            // R6: the current step still has to run, so the lot continues where it was.
+            Status = LotStatus.Waiting;
+        }
+    }
+
+    // R6: needs DispositionRequests.
+    public void Rework(string reason, string userName, EventSource source, DateTime utcNow)
+    {
+        CheckDecision(reason);
+
+        if (HoldKind != HoldKind.Fail)
+        {
+            throw new DomainException($"{LotNumber} cannot be reworked. Rework is only for a lot with a failed measurement.");
+        }
+
+        if (ReworkCount > 0)
+        {
+            throw new DomainException($"{LotNumber} was already reworked once. Release or scrap it.");
+        }
+
+        EndHold(LotEventType.Rework, reason, userName, source, utcNow);
+        Status = LotStatus.Waiting;
+        ReworkCount++;
+    }
+
+    // R6: needs DispositionRequests.
+    public void Scrap(string reason, string userName, EventSource source, DateTime utcNow)
+    {
+        CheckDecision(reason);
+
+        EndHold(LotEventType.Scrap, reason, userName, source, utcNow);
+        Status = LotStatus.Scrapped;
+        SetCurrentStep(null);
+    }
+
+    // R6: only a held lot can be decided, and always with a reason.
+    private void CheckDecision(string reason)
+    {
+        if (Status != LotStatus.OnHold)
+        {
+            throw new DomainException($"{LotNumber} is not on hold, so there is nothing to decide.");
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainException("Add a reason for the decision. It is saved in the lot history.");
+        }
+    }
+
+    // R6: the part that all three decisions share.
+    private void EndHold(LotEventType decision, string reason, string userName, EventSource source, DateTime utcNow)
+    {
+        Events.Add(new LotEvent
+        {
+            Type = decision,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = CurrentStepId,
+            Comment = reason.Trim()
+        });
+
+        HoldKind = HoldKind.None;
+        HoldReason = null;
+
+        // R6: a direct decision answers any open request with Rejected. Approving a request
+        // (R11) marks it Approved first, so it is no longer Pending here.
+        foreach (var request in DispositionRequests.Where(r => r.Status == RequestStatus.Pending))
+        {
+            request.Status = RequestStatus.Rejected;
+            request.DecidedBy = userName;
+            request.DecidedAt = utcNow;
+        }
+    }
+
+    private void PutOnHold(HoldKind kind, string reason, string comment, Equipment machine, DateTime utcNow)
+    {
+        Status = LotStatus.OnHold;
+        HoldKind = kind;
+        HoldReason = reason;
+        LeaveMachine();
+
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.Hold,
+            Timestamp = utcNow,
+            UserName = SystemUser,
+            Source = EventSource.System,
+            RouteStepId = CurrentStepId,
+            EquipmentId = machine.Id,
+            Comment = comment
+        });
+    }
+
+    // R4: on to the next step, or Completed after the last one.
+    private void MoveToNextStep(Route route, DateTime utcNow)
+    {
+        var nextStep = route.GetNextStep(GetLoaded(CurrentStep));
+        SetCurrentStep(nextStep);
+
+        if (nextStep is not null)
+        {
+            Status = LotStatus.Waiting;
+            return;
+        }
+
+        Status = LotStatus.Completed;
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.Completed,
+            Timestamp = utcNow,
+            UserName = SystemUser,
+            Source = EventSource.System
+        });
+    }
+
+    // The two methods below set the object and its Id together. If only the object became null,
+    // and it had never been loaded, EF Core would see no change and keep the old Id.
+    private void SetCurrentStep(RouteStep? step)
+    {
+        CurrentStep = step;
+        CurrentStepId = step?.Id;
+    }
+
+    private void LeaveMachine()
+    {
+        CurrentEquipment = null;
+        CurrentEquipmentId = null;
+        CurrentRecipeVersion = null;
+        CurrentRecipeVersionId = null;
+    }
+
+    // Stops with a clear error when a query forgot an Include().
+    private static T GetLoaded<T>(T? related) where T : class
+    {
+        return related ?? throw new InvalidOperationException($"The lot was loaded without its current {typeof(T).Name}.");
+    }
+
+    // The database returns 985.0000; people expect 985. The invariant culture keeps the decimal
+    // point a point on every machine.
+    private static string FormatNumber(decimal value)
+    {
+        return value.ToString("0.####", CultureInfo.InvariantCulture);
+    }
 }
