@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini MES prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#1f2937;background:#f4f6f9}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid #cfd6e0;background:#fff;color:#1f2937;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:500;min-height:38px}
+.btn:hover{background:#f3f5f8}
+.btn-primary{background:#1d4ed8;border-color:#1d4ed8;color:#fff}.btn-primary:hover{background:#1e40af}
+.btn-sm{padding:5px 10px;font-size:13px;min-height:32px}
+.field{border:1px solid #cfd6e0;border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;background:#fff;color:#1f2937;min-height:38px;box-sizing:border-box;width:100%}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:500;color:#5b6575;padding:9px 12px;border-bottom:1px solid #e3e8ef;background:#f8fafc;white-space:nowrap}
+.t td{padding:9px 12px;border-bottom:1px solid #eef1f5;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; background: #f4f6f9">
+
+<nav aria-label="Main" style="flex: 1 1 220px; max-width: 100%; background: #0f172a; color: #cbd5e1; padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M7 8h10M7 12h6M7 16h8"></path></svg>
+<div>
+<div style="font-weight: 600; color: #ffffff; font-size: 16px">Mini MES</div>
+<div style="font-size: 12px; color: #94a3b8">Demo fab · BAW line</div>
+</div>
+</div>
+<sc-for list="{{nav}}" as="item" hint-placeholder-count="4">
+<button onClick="{{item.go}}" style="display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; border: none; border-radius: 8px; padding: 10px 12px; font-size: 14px; min-height: 42px; background: {{item.bg}}; color: {{item.fg}}">
+<span>{{item.label}}</span>
+<sc-if value="{{item.hasBadge}}" hint-placeholder-val="{{false}}"><span style="background: #dc2626; color: #ffffff; border-radius: 999px; font-size: 12px; padding: 1px 8px">{{item.badge}}</span></sc-if>
+</button>
+</sc-for>
+<div style="flex: 1"></div>
+<div style="font-size: 12px; color: #94a3b8; padding: 12px 8px 8px; line-height: 1.5">Product BAW-2600A · route v1<br>Data is invented for the demo.</div>
+<button onClick="{{resetDemo}}" style="border: 1px solid #334155; background: transparent; color: #cbd5e1; border-radius: 8px; padding: 8px 12px; font-size: 13px; min-height: 38px">Reset demo</button>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px 40px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div>
+<h1 style="margin: 0; font-size: 24px; font-weight: 600">{{pageTitle}}</h1>
+<div style="font-size: 14px; color: #5b6575; margin-top: 4px">{{pageSub}}</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<span style="font-size: 13px; color: #5b6575">Shift clock <span class="mono" style="color: #1f2937">{{clockText}}</span></span>
+<div role="group" aria-label="Role" style="display: flex; border: 1px solid #cfd6e0; border-radius: 8px; overflow: hidden; background: #fff">
+<button onClick="{{setOperator}}" style="border: none; padding: 8px 14px; font-size: 13px; min-height: 36px; background: {{opBg}}; color: {{opFg}}">Operator · op.lim</button>
+<button onClick="{{setEngineer}}" style="border: none; border-left: 1px solid #cfd6e0; padding: 8px 14px; font-size: 13px; min-height: 36px; background: {{engBg}}; color: {{engFg}}">Engineer · eng.tan</button>
+</div>
+</div>
+</div>
+
+<sc-if value="{{hasMsg}}" hint-placeholder-val="{{false}}">
+<div role="status" style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border: 1px solid {{msgBorder}}; background: {{msgBg}}; color: {{msgFg}}; border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5">
+<span>{{msgText}}</span>
+<button onClick="{{dismissMsg}}" aria-label="Dismiss message" style="border: none; background: transparent; color: {{msgFg}}; font-size: 18px; line-height: 1; padding: 0 4px; min-height: 24px">×</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isLots}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<div style="flex: 1 1 160px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px"><div style="font-size: 13px; color: #5b6575">Work in progress</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px">{{kWip}}</div></div>
+<div style="flex: 1 1 160px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px"><div style="font-size: 13px; color: #5b6575">Lots on hold</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px; color: #b42318">{{kHeld}}</div></div>
+<div style="flex: 1 1 160px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px"><div style="font-size: 13px; color: #5b6575">Completed</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px; color: #17683a">{{kDone}}</div></div>
+<div style="flex: 1 1 160px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px"><div style="font-size: 13px; color: #5b6575">Tools needing a check</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px; color: #8a4b00">{{kTools}}</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px">
+<section style="flex: 1 1 280px; min-width: 0; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">WIP by step</h2>
+<div style="font-size: 12px; color: #5b6575; margin-top: 2px">Where the lots are on the route right now</div>
+<svg viewBox="0 0 300 170" role="img" aria-label="{{wipAria}}" style="width: 100%; height: auto; display: block; margin-top: 8px">
+<sc-for list="{{wipGrid}}" as="g" hint-placeholder-count="4">
+<line x1="30" x2="294" y1="{{g.y}}" y2="{{g.y}}" stroke="#eef1f5" stroke-width="1"></line>
+<text x="22" y="{{g.ty}}" text-anchor="end" font-size="10" fill="#5b6575">{{g.label}}</text>
+</sc-for>
+<sc-for list="{{wipBars}}" as="r" hint-placeholder-count="5">
+<rect x="{{r.x}}" y="{{r.y}}" width="28" height="{{r.h}}" fill="{{r.fill}}"></rect>
+</sc-for>
+<sc-for list="{{wipLabels}}" as="l" hint-placeholder-count="5">
+<text x="{{l.x}}" y="148" text-anchor="middle" font-size="11" fill="#3d4756">{{l.step}}</text>
+<text x="{{l.x}}" y="164" text-anchor="middle" font-size="9.5" fill="#5b6575">{{l.name}}</text>
+<text x="{{l.x}}" y="{{l.ty}}" text-anchor="middle" font-size="11" font-weight="600" fill="#1f2937">{{l.total}}</text>
+</sc-for>
+</svg>
+<div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #3d4756; margin-top: 6px">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #94a3b8"></span>Waiting</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #1d4ed8"></span>In process</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #b42318"></span>On hold</span>
+</div>
+</section>
+
+<section style="flex: 1 1 280px; min-width: 0; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Results by machine</h2>
+<div style="font-size: 12px; color: #5b6575; margin-top: 2px">Every track-out: pass, warning or fail</div>
+<svg viewBox="0 0 300 180" role="img" aria-label="{{resAria}}" style="width: 100%; height: auto; display: block; margin-top: 8px">
+<sc-for list="{{resRows}}" as="r" hint-placeholder-count="6">
+<text x="56" y="{{r.ty}}" text-anchor="end" font-size="11" fill="#3d4756" font-family="ui-monospace, Menlo, monospace">{{r.code}}</text>
+<rect x="62" y="{{r.y}}" width="206" height="16" fill="#f4f6f9"></rect>
+<text x="{{r.totalX}}" y="{{r.ty}}" font-size="11" font-weight="600" fill="#1f2937">{{r.total}}</text>
+</sc-for>
+<sc-for list="{{resSegs}}" as="s" hint-placeholder-count="8">
+<rect x="{{s.x}}" y="{{s.y}}" width="{{s.w}}" height="16" fill="{{s.fill}}"></rect>
+</sc-for>
+</svg>
+<div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #3d4756; margin-top: 6px">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #1d4ed8"></span>Pass</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #e8922a"></span>Warning</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #8f1f14"></span>Fail</span>
+</div>
+</section>
+
+<section style="flex: 1 1 280px; min-width: 0; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Track-outs per hour</h2>
+<div style="font-size: 12px; color: #5b6575; margin-top: 2px">Line throughput this shift</div>
+<svg viewBox="0 0 300 170" role="img" aria-label="{{tputAria}}" style="width: 100%; height: auto; display: block; margin-top: 8px">
+<sc-for list="{{tputGrid}}" as="g" hint-placeholder-count="4">
+<line x1="30" x2="294" y1="{{g.y}}" y2="{{g.y}}" stroke="#eef1f5" stroke-width="1"></line>
+<text x="22" y="{{g.ty}}" text-anchor="end" font-size="10" fill="#5b6575">{{g.label}}</text>
+</sc-for>
+<sc-for list="{{tputBars}}" as="b" hint-placeholder-count="4">
+<rect x="{{b.x}}" y="{{b.y}}" width="{{b.w}}" height="{{b.h}}" fill="{{b.fill}}" rx="2"></rect>
+<text x="{{b.cx}}" y="148" text-anchor="middle" font-size="11" fill="#3d4756">{{b.hour}}</text>
+<text x="{{b.cx}}" y="{{b.ty}}" text-anchor="middle" font-size="11" font-weight="600" fill="#1f2937">{{b.count}}</text>
+</sc-for>
+</svg>
+<div style="font-size: 12px; color: #5b6575; margin-top: 6px">The current hour is shown in a lighter colour because it is still running.</div>
+</section>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<div style="flex: 3 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+<div style="flex: 1 1 200px">
+<h2 style="margin: 0 0 4px; font-size: 16px; font-weight: 600">New lot</h2>
+<div style="font-size: 13px; color: #5b6575">Product BAW-2600A. The lot starts waiting at step 10.</div>
+</div>
+<div style="flex: 0 1 140px">
+<label for="wafers" style="display: block; font-size: 13px; color: #5b6575; margin-bottom: 4px">Wafers (1–25)</label>
+<input id="wafers" class="field" type="number" min="1" max="25" value="{{newWafers}}" onChange="{{onNewWafers}}">
+</div>
+<button class="btn btn-primary" onClick="{{createLot}}">Create lot</button>
+</section>
+
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; overflow: hidden">
+<div style="padding: 14px 18px; border-bottom: 1px solid #e3e8ef; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Lots</h2>
+<span style="font-size: 13px; color: #5b6575">The action buttons follow each lot's status</span>
+</div>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 640px">
+<thead><tr><th scope="col" style="width: 13%">Lot</th><th scope="col" style="width: 9%">Wafers</th><th scope="col" style="width: 25%">Current step</th><th scope="col" style="width: 15%">Status</th><th scope="col" style="width: 12%">Tool</th><th scope="col" style="width: 26%">Actions</th></tr></thead>
+<tbody>
+<sc-for list="{{lots}}" as="lot" hint-placeholder-count="5">
+<tr>
+<th scope="row" class="mono" style="text-align: left; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid #eef1f5; background: {{lot.rowBg}}">{{lot.id}}</th>
+<td style="background: {{lot.rowBg}}">{{lot.wafers}}</td>
+<td style="background: {{lot.rowBg}}">{{lot.stepText}}</td>
+<td style="background: {{lot.rowBg}}"><span style="display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; background: {{lot.chipBg}}; color: {{lot.chipFg}}">{{lot.statusText}}</span></td>
+<td class="mono" style="background: {{lot.rowBg}}">{{lot.tool}}</td>
+<td style="background: {{lot.rowBg}}"><div style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-if value="{{lot.canIn}}" hint-placeholder-val="{{true}}"><button class="btn btn-sm btn-primary" onClick="{{lot.openIn}}">Track in</button></sc-if>
+<sc-if value="{{lot.canOut}}" hint-placeholder-val="{{false}}"><button class="btn btn-sm btn-primary" onClick="{{lot.openOut}}">Track out</button></sc-if>
+<sc-if value="{{lot.isHeld}}" hint-placeholder-val="{{false}}"><button class="btn btn-sm" style="color: #b42318; border-color: #f5b5af" onClick="{{lot.openHold}}">Decide hold</button></sc-if>
+<button class="btn btn-sm" onClick="{{lot.openHist}}">History</button>
+</div></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+
+<div style="flex: 2 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 16px 18px">
+<sc-if value="{{panelEmpty}}" hint-placeholder-val="{{true}}">
+<h2 style="margin: 0 0 6px; font-size: 16px; font-weight: 600">Track in / track out</h2>
+<p style="margin: 0; font-size: 14px; color: #5b6575; line-height: 1.5">Choose Track in or Track out on a lot. The system checks the route, the tool and the spec limits for you.</p>
+</sc-if>
+<sc-if value="{{panelIn}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Track in <span class="mono">{{actId}}</span></h2><button class="btn btn-sm" onClick="{{closePanel}}">Close</button></div>
+<p style="margin: 6px 0 14px; font-size: 13px; color: #5b6575; line-height: 1.5">The lot is waiting at step {{actStepNum}}. Try another step or tool to see the system refuse it.</p>
+<label for="tiStep" style="display: block; font-size: 13px; color: #5b6575; margin-bottom: 4px">Step</label>
+<select id="tiStep" class="field" value="{{tiStep}}" onChange="{{onTiStep}}"><sc-for list="{{stepOptions}}" as="o" hint-placeholder-count="5"><option value="{{o.value}}">{{o.label}}</option></sc-for></select>
+<label for="tiTool" style="display: block; font-size: 13px; color: #5b6575; margin: 12px 0 4px">Machine</label>
+<select id="tiTool" class="field" value="{{tiTool}}" onChange="{{onTiTool}}"><sc-for list="{{toolOptions}}" as="o" hint-placeholder-count="6"><option value="{{o.value}}">{{o.label}}</option></sc-for></select>
+<button class="btn btn-primary" style="width: 100%; margin-top: 16px" onClick="{{doTrackIn}}">Track in</button>
+</sc-if>
+<sc-if value="{{panelOut}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Track out <span class="mono">{{actId}}</span></h2><button class="btn btn-sm" onClick="{{closePanel}}">Close</button></div>
+<div style="margin: 12px 0 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-size: 13px">
+<div style="background: #f8fafc; border-radius: 8px; padding: 10px"><div style="color: #5b6575">Step</div><div style="font-weight: 500; margin-top: 2px">{{outStep}}</div></div>
+<div style="background: #f8fafc; border-radius: 8px; padding: 10px"><div style="color: #5b6575">Machine · recipe</div><div class="mono" style="margin-top: 2px">{{outTool}}</div></div>
+<div style="background: #fde8e7; border-radius: 8px; padding: 10px"><div style="color: #8f1f14">Spec limits (hold if outside)</div><div style="font-weight: 600; margin-top: 2px; color: #8f1f14">{{outSpec}}</div></div>
+<div style="background: #fff4e0; border-radius: 8px; padding: 10px"><div style="color: #7a4300">Control limits (warn if outside)</div><div style="font-weight: 600; margin-top: 2px; color: #7a4300">{{outCtrl}}</div></div>
+</div>
+<label for="toValue" style="display: block; font-size: 13px; color: #5b6575; margin-bottom: 4px">{{outMeasure}}</label>
+<input id="toValue" class="field" type="text" inputmode="decimal" placeholder="{{outHint}}" value="{{toValue}}" onChange="{{onToValue}}">
+<button class="btn btn-primary" style="width: 100%; margin-top: 16px" onClick="{{doTrackOut}}">Track out</button>
+</sc-if>
+</section>
+
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; overflow: hidden">
+<div style="padding: 14px 18px; border-bottom: 1px solid #e3e8ef"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Route BAW-2600A v1</h2><div style="font-size: 13px; color: #5b6575; margin-top: 2px">Master data: steps, qualified machines, limits</div></div>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 420px">
+<thead><tr><th scope="col" style="width: 34%">Step</th><th scope="col" style="width: 22%">Machines</th><th scope="col" style="width: 22%">Spec</th><th scope="col" style="width: 22%">Control</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px; border-bottom: 1px solid #eef1f5">10 · Bottom electrode</th><td class="mono">SPT-01</td><td>190–210 nm</td><td>194–206</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px; border-bottom: 1px solid #eef1f5">20 · Piezo AlN</th><td class="mono">SPT-02, SPT-03</td><td>985–1015 nm</td><td>992–1008</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px; border-bottom: 1px solid #eef1f5">30 · Top electrode</th><td class="mono">LTH-01</td><td>1.90–2.10 µm</td><td>1.94–2.06</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px; border-bottom: 1px solid #eef1f5">40 · Freq. trimming</th><td class="mono">TRM-01</td><td>2595–2605 MHz</td><td>2597–2603</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px">50 · Probe test</th><td class="mono">PRB-01</td><td>90–100 %</td><td>93–100</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isHolds}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<div style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{noHeld}}" hint-placeholder-val="{{false}}">
+<div style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 22px 18px; font-size: 14px; color: #5b6575">No lots are on hold. On the Lots page, track out a lot at step 20 with 1030 to trigger one.</div>
+</sc-if>
+<sc-for list="{{held}}" as="h" hint-placeholder-count="2">
+<article style="background: #fff; border: 1px solid {{h.border}}; border-radius: 12px; padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+<div style="flex: 1 1 320px; min-width: 0">
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap"><span class="mono" style="font-weight: 600; font-size: 15px">{{h.id}}</span><span style="border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 500; background: {{h.kindBg}}; color: {{h.kindFg}}">{{h.kind}}</span><span style="font-size: 13px; color: #5b6575">at {{h.stepText}}</span></div>
+<div style="font-size: 14px; margin-top: 6px; line-height: 1.5">{{h.reason}}</div>
+</div>
+<button class="btn" onClick="{{h.open}}">Decide</button>
+</article>
+</sc-for>
+
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; overflow: hidden">
+<div style="padding: 14px 18px; border-bottom: 1px solid #e3e8ef; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Requests from the AI assistant (MCP)</h2><div style="font-size: 13px; color: #5b6575; margin-top: 2px">The AI can only ask. An engineer approves or rejects.</div></div>
+<button class="btn btn-sm" onClick="{{simulateAi}}">Simulate AI request</button>
+</div>
+<sc-if value="{{noAi}}" hint-placeholder-val="{{true}}"><div style="padding: 16px 18px; font-size: 14px; color: #5b6575">No pending requests.</div></sc-if>
+<sc-for list="{{aiRows}}" as="r" hint-placeholder-count="1">
+<div style="padding: 14px 18px; border-top: 1px solid #eef1f5; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+<div style="flex: 1 1 320px; min-width: 0; font-size: 14px; line-height: 1.5"><span style="border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 500; background: #efe9ff; color: #5b21b6">MCP</span> <span class="mono">{{r.t}}</span> · Release <span class="mono">{{r.lot}}</span><div style="color: #5b6575; font-size: 13px">{{r.note}}</div></div>
+<div style="display: flex; gap: 8px"><button class="btn btn-sm btn-primary" onClick="{{r.approve}}">Approve</button><button class="btn btn-sm" onClick="{{r.reject}}">Reject</button></div>
+</div>
+</sc-for>
+</section>
+</div>
+
+<div style="flex: 2 1 340px; min-width: 0">
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 16px 18px">
+<sc-if value="{{noDisp}}" hint-placeholder-val="{{true}}">
+<h2 style="margin: 0 0 6px; font-size: 16px; font-weight: 600">Hold decision</h2>
+<p style="margin: 0; font-size: 14px; color: #5b6575; line-height: 1.5">Choose Decide on a held lot. Only an engineer can release, rework or scrap it, and every decision needs a reason.</p>
+</sc-if>
+<sc-if value="{{hasDisp}}" hint-placeholder-val="{{false}}">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Decide <span class="mono">{{dispId}}</span></h2>
+<p style="margin: 6px 0 14px; font-size: 13px; color: #5b6575; line-height: 1.5">{{dispReason}}</p>
+<div role="group" aria-label="Decision" style="display: flex; gap: 8px; flex-wrap: wrap">
+<button onClick="{{pickRelease}}" style="flex: 1 1 90px; border-radius: 8px; padding: 9px 10px; font-size: 14px; min-height: 40px; border: 1px solid {{relBorder}}; background: {{relBg}}; color: {{relFg}}">Release</button>
+<sc-if value="{{canRework}}" hint-placeholder-val="{{true}}"><button onClick="{{pickRework}}" style="flex: 1 1 90px; border-radius: 8px; padding: 9px 10px; font-size: 14px; min-height: 40px; border: 1px solid {{rewBorder}}; background: {{rewBg}}; color: {{rewFg}}">Rework</button></sc-if>
+<button onClick="{{pickScrap}}" style="flex: 1 1 90px; border-radius: 8px; padding: 9px 10px; font-size: 14px; min-height: 40px; border: 1px solid {{scrBorder}}; background: {{scrBg}}; color: {{scrFg}}">Scrap</button>
+</div>
+<div style="font-size: 13px; color: #3d4756; background: #f8fafc; border-radius: 8px; padding: 10px; margin-top: 10px; line-height: 1.5">{{dispHint}}</div>
+<label for="dispComment" style="display: block; font-size: 13px; color: #5b6575; margin: 14px 0 4px">Reason (saved in the history)</label>
+<textarea id="dispComment" class="field" rows="3" style="resize: vertical" value="{{dispComment}}" onChange="{{onDispComment}}" placeholder="e.g. SPT-02 target drifted; tool recalibrated"></textarea>
+<div style="display: flex; gap: 8px; margin-top: 14px"><button class="btn btn-primary" style="flex: 1" onClick="{{confirmDisp}}">Confirm decision</button><button class="btn" onClick="{{cancelDisp}}">Cancel</button></div>
+<sc-if value="{{needEngineer}}" hint-placeholder-val="{{true}}"><div style="font-size: 13px; color: #8a4b00; margin-top: 10px">You are signed in as an operator. Switch to Engineer at the top right to confirm.</div></sc-if>
+</sc-if>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isHistory}}" hint-placeholder-val="{{false}}">
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end">
+<div style="flex: 0 1 220px">
+<label for="histLot" style="display: block; font-size: 13px; color: #5b6575; margin-bottom: 4px">Lot</label>
+<select id="histLot" class="field" value="{{histLot}}" onChange="{{onHistLot}}"><sc-for list="{{lotOptions}}" as="o" hint-placeholder-count="5"><option value="{{o.value}}">{{o.label}}</option></sc-for></select>
+</div>
+<div style="display: flex; gap: 24px; flex-wrap: wrap; font-size: 14px">
+<div><div style="font-size: 13px; color: #5b6575">Status</div><span style="display: inline-block; margin-top: 4px; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; background: {{hChipBg}}; color: {{hChipFg}}">{{hStatus}}</span></div>
+<div><div style="font-size: 13px; color: #5b6575">Current step</div><div style="margin-top: 4px">{{hStep}}</div></div>
+<div><div style="font-size: 13px; color: #5b6575">Wafers</div><div style="margin-top: 4px">{{hWafers}}</div></div>
+<div><div style="font-size: 13px; color: #5b6575">Events</div><div style="margin-top: 4px">{{hCount}}</div></div>
+</div>
+</section>
+<section style="background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; overflow: hidden">
+<div style="padding: 14px 18px; border-bottom: 1px solid #e3e8ef"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Traceability record</h2><div style="font-size: 13px; color: #5b6575; margin-top: 2px">Append-only. Each row keeps the spec limits that applied at the time.</div></div>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 900px">
+<thead><tr><th scope="col" style="width: 7%">Time</th><th scope="col" style="width: 11%">Event</th><th scope="col" style="width: 15%">Step</th><th scope="col" style="width: 8%">Machine</th><th scope="col" style="width: 10%">Value</th><th scope="col" style="width: 12%">Spec</th><th scope="col" style="width: 8%">Result</th><th scope="col" style="width: 12%">User</th><th scope="col" style="width: 17%">Source · comment</th></tr></thead>
+<tbody>
+<sc-for list="{{histRows}}" as="e" hint-placeholder-count="6">
+<tr>
+<td class="mono" style="background: {{e.rowBg}}">{{e.t}}</td>
+<td style="font-weight: 500; background: {{e.rowBg}}">{{e.type}}</td>
+<td style="background: {{e.rowBg}}">{{e.stepText}}</td>
+<td class="mono" style="background: {{e.rowBg}}">{{e.tool}}</td>
+<td style="background: {{e.rowBg}}">{{e.valueText}}</td>
+<td style="color: #5b6575; background: {{e.rowBg}}">{{e.spec}}</td>
+<td style="background: {{e.rowBg}}"><sc-if value="{{e.hasResult}}" hint-placeholder-val="{{false}}"><span style="border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 500; background: {{e.resBg}}; color: {{e.resFg}}">{{e.result}}</span></sc-if></td>
+<td class="mono" style="background: {{e.rowBg}}">{{e.user}}</td>
+<td style="background: {{e.rowBg}}"><span style="border-radius: 6px; padding: 1px 7px; font-size: 12px; background: {{e.srcBg}}; color: {{e.srcFg}}">{{e.source}}</span> <span style="color: #3d4756">{{e.comment}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{isTools}}" hint-placeholder-val="{{false}}">
+<sc-if value="{{hasChecks}}" hint-placeholder-val="{{false}}">
+<sc-for list="{{checks}}" as="c" hint-placeholder-count="1">
+<div style="background: #fde8e7; border: 1px solid #f5b5af; color: #8f1f14; border-radius: 12px; padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+<div style="flex: 1 1 320px; font-size: 14px; line-height: 1.5"><strong class="mono">{{c.code}}</strong> is blocked after an out-of-spec result. {{c.review}}</div>
+<button class="btn btn-sm" onClick="{{c.clear}}">Mark tool checked</button>
+</div>
+</sc-for>
+</sc-if>
+<sc-for list="{{alerts}}" as="a" hint-placeholder-count="1">
+<div style="background: #fff4e0; border: 1px solid #f3cf8f; color: #7a4300; border-radius: 12px; padding: 12px 18px; font-size: 14px; line-height: 1.5"><span class="mono">{{a.t}}</span> Control-limit warning: {{a.text}}</div>
+</sc-for>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 2 1 420px; min-width: 0; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; overflow: hidden">
+<div style="padding: 14px 18px; border-bottom: 1px solid #e3e8ef"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Yield by machine</h2><div style="font-size: 13px; color: #5b6575; margin-top: 2px">From every track-out in the history. Choose a machine to chart it.</div></div>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 520px">
+<thead><tr><th scope="col" style="width: 16%">Machine</th><th scope="col" style="width: 22%">Step</th><th scope="col" style="width: 10%">Runs</th><th scope="col" style="width: 10%">Pass</th><th scope="col" style="width: 10%">Warn</th><th scope="col" style="width: 10%">Fail</th><th scope="col" style="width: 22%">Status</th></tr></thead>
+<tbody>
+<sc-for list="{{toolRows}}" as="r" hint-placeholder-count="6">
+<tr>
+<th scope="row" style="text-align: left; padding: 6px 8px; border-bottom: 1px solid #eef1f5; background: {{r.rowBg}}"><button class="mono" onClick="{{r.pick}}" style="border: 1px solid #cfd6e0; background: #fff; border-radius: 6px; padding: 5px 9px; font-weight: 600; min-height: 32px; color: #1d4ed8">{{r.code}}</button></th>
+<td style="background: {{r.rowBg}}">{{r.stepText}}</td>
+<td style="background: {{r.rowBg}}">{{r.runs}}</td>
+<td style="background: {{r.rowBg}}">{{r.pass}}</td>
+<td style="background: {{r.rowBg}}">{{r.warn}}</td>
+<td style="background: {{r.rowBg}}">{{r.fail}}</td>
+<td style="background: {{r.rowBg}}"><span style="border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 500; background: {{r.stBg}}; color: {{r.stFg}}">{{r.status}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+
+<section style="flex: 3 1 520px; min-width: 0; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 16px 18px">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Control chart · <span class="mono">{{selTool}}</span></h2>
+<span style="font-size: 13px; color: #5b6575">{{chartMeasure}}</span>
+</div>
+<svg viewBox="0 0 640 250" role="img" aria-label="{{chartAria}}" style="width: 100%; height: auto; margin-top: 10px; display: block">
+<rect x="70" y="{{bandTop}}" width="554" height="{{bandH}}" fill="#f0fdf4"></rect>
+<line x1="70" x2="624" y1="{{yUsl}}" y2="{{yUsl}}" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="6 4"></line>
+<line x1="70" x2="624" y1="{{yLsl}}" y2="{{yLsl}}" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="6 4"></line>
+<line x1="70" x2="624" y1="{{yUcl}}" y2="{{yUcl}}" stroke="#d97706" stroke-width="1.2" stroke-dasharray="3 3"></line>
+<line x1="70" x2="624" y1="{{yLcl}}" y2="{{yLcl}}" stroke="#d97706" stroke-width="1.2" stroke-dasharray="3 3"></line>
+<line x1="70" x2="624" y1="{{yTgt}}" y2="{{yTgt}}" stroke="#94a3b8" stroke-width="1"></line>
+<text x="64" y="{{yUslT}}" text-anchor="end" font-size="11" fill="#b42318">{{lUsl}}</text>
+<text x="64" y="{{yLslT}}" text-anchor="end" font-size="11" fill="#b42318">{{lLsl}}</text>
+<text x="64" y="{{yUclT}}" text-anchor="end" font-size="11" fill="#8a4b00">{{lUcl}}</text>
+<text x="64" y="{{yLclT}}" text-anchor="end" font-size="11" fill="#8a4b00">{{lLcl}}</text>
+<polyline points="{{linePts}}" fill="none" stroke="#64748b" stroke-width="1.2"></polyline>
+<sc-for list="{{points}}" as="p" hint-placeholder-count="4">
+<circle cx="{{p.cx}}" cy="{{p.cy}}" r="6" fill="{{p.fill}}" stroke="#ffffff" stroke-width="1.5"></circle>
+<text x="{{p.cx}}" y="{{p.ly}}" text-anchor="middle" font-size="10" fill="#3d4756">{{p.lot}}</text>
+</sc-for>
+</svg>
+<sc-if value="{{noPoints}}" hint-placeholder-val="{{false}}"><div style="font-size: 14px; color: #5b6575; margin-top: 8px">No track-outs on this machine yet.</div></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px">
+<div style="flex: 1 1 110px; background: #f8fafc; border-radius: 8px; padding: 10px"><div style="font-size: 12px; color: #5b6575">Runs</div><div style="font-weight: 600; font-size: 18px">{{sN}}</div></div>
+<div style="flex: 1 1 110px; background: #f8fafc; border-radius: 8px; padding: 10px"><div style="font-size: 12px; color: #5b6575">Mean</div><div style="font-weight: 600; font-size: 18px">{{sMean}}</div></div>
+<div style="flex: 1 1 110px; background: #f8fafc; border-radius: 8px; padding: 10px"><div style="font-size: 12px; color: #5b6575">Std dev</div><div style="font-weight: 600; font-size: 18px">{{sSd}}</div></div>
+<div style="flex: 1 1 110px; background: #f8fafc; border-radius: 8px; padding: 10px"><div style="font-size: 12px; color: #5b6575">Cpk</div><div style="font-weight: 600; font-size: 18px; color: {{cpkColor}}">{{sCpk}}</div></div>
+</div>
+<div style="font-size: 13px; color: #5b6575; margin-top: 10px; line-height: 1.5">Red dashed: spec limits (hold). Amber dotted: control limits (warning). Green band: inside control. Cpk of 1.33 or more is a common target; it needs at least 2 runs.</div>
+</section>
+</div>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1440}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.seed();
+  }
+
+  steps() {
+    return [
+      { seq: 10, name: 'Bottom electrode deposition', short: 'Bottom electrode', m: 'Mo thickness', unit: 'nm', lsl: 190, usl: 210, lcl: 194, ucl: 206, target: 200, recipe: 'MO-BE-V1', hint: 'e.g. 201' },
+      { seq: 20, name: 'Piezo AlN deposition', short: 'Piezo AlN', m: 'AlN thickness', unit: 'nm', lsl: 985, usl: 1015, lcl: 992, ucl: 1008, target: 1000, recipe: 'ALN-1000-V2', hint: 'e.g. 1001, or 1010 (warning), or 1030 (hold)' },
+      { seq: 30, name: 'Top electrode patterning', short: 'Top electrode', m: 'Line width', unit: 'µm', lsl: 1.9, usl: 2.1, lcl: 1.94, ucl: 2.06, target: 2.0, recipe: 'TE-PATTERN-V1', hint: 'e.g. 2.01' },
+      { seq: 40, name: 'Frequency trimming', short: 'Freq. trimming', m: 'Resonant frequency', unit: 'MHz', lsl: 2595, usl: 2605, lcl: 2597, ucl: 2603, target: 2600, recipe: 'TRIM-2600-V1', hint: 'e.g. 2600.2' },
+      { seq: 50, name: 'Wafer probe test', short: 'Probe test', m: 'Probe yield', unit: '%', lsl: 90, usl: 100, lcl: 93, ucl: 100, target: 97, recipe: 'PROBE-STD-V1', hint: 'e.g. 96.5' }
+    ];
+  }
+
+  tools() {
+    return [
+      { code: 'SPT-01', step: 10 }, { code: 'SPT-02', step: 20 }, { code: 'SPT-03', step: 20 },
+      { code: 'LTH-01', step: 30 }, { code: 'TRM-01', step: 40 }, { code: 'PRB-01', step: 50 }
+    ];
+  }
+
+  step(seq) { return this.steps().find((s) => s.seq === seq); }
+
+  time(min) {
+    const h = Math.floor(min / 60), m = min % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+
+  classify(st, v) {
+    if (v < st.lsl || v > st.usl) return 'Fail';
+    if (v < st.lcl || v > st.ucl) return 'Warning';
+    return 'Pass';
+  }
+
+  ev(lot, t, type, seq, tool, user, extra) {
+    lot.events.push(Object.assign({ t: t, type: type, seq: seq, tool: tool, user: user, source: 'Web', value: null, unit: '', result: '', spec: '', comment: '' }, extra || {}));
+  }
+
+  seedLot(id, wafers, start, runs) {
+    const lot = { id: id, wafers: wafers, status: 'Waiting', step: 10, tool: null, holdReason: '', holdKind: '', reworks: 0, events: [] };
+    let t = start;
+    this.ev(lot, this.time(t), 'Created', 10, null, 'op.lim');
+    runs.forEach((r) => {
+      const st = this.step(r[0]);
+      t += 4;
+      this.ev(lot, this.time(t), 'Track in', r[0], r[1], 'op.lim');
+      t += 18;
+      this.ev(lot, this.time(t), 'Track out', r[0], r[1], 'op.lim', { value: r[2], unit: st.unit, result: this.classify(st, r[2]), spec: st.lsl + '–' + st.usl + ' ' + st.unit });
+      const idx = this.steps().findIndex((s) => s.seq === r[0]);
+      const next = this.steps()[idx + 1];
+      lot.step = next ? next.seq : null;
+    });
+    return lot;
+  }
+
+  seed() {
+    const l1 = this.seedLot('L0001', 25, 360, [[10, 'SPT-01', 200.5], [20, 'SPT-02', 1004], [30, 'LTH-01', 2.01], [40, 'TRM-01', 2600.4], [50, 'PRB-01', 97.2]]);
+    const l2 = this.seedLot('L0002', 25, 380, [[10, 'SPT-01', 199.1], [20, 'SPT-03', 1001], [30, 'LTH-01', 1.99], [40, 'TRM-01', 2599.6], [50, 'PRB-01', 96.8]]);
+    [l1, l2].forEach((l) => { l.status = 'Completed'; this.ev(l, l.events[l.events.length - 1].t, 'Completed', null, null, 'system'); });
+    const l4 = this.seedLot('L0004', 25, 420, [[10, 'SPT-01', 198.7], [20, 'SPT-02', 1005], [30, 'LTH-01', 2.02]]);
+    this.ev(l4, '08:40', 'Track in', 40, 'TRM-01', 'op.lim');
+    l4.status = 'InProcess';
+    l4.tool = 'TRM-01';
+    const l3 = this.seedLot('L0003', 25, 450, [[10, 'SPT-01', 201.2], [20, 'SPT-02', 1006]]);
+    const l5 = this.seedLot('L0005', 24, 520, []);
+    return {
+      lots: [l1, l2, l3, l4, l5], nextNum: 6, clock: 540, role: 'Operator', screen: 'lots', msg: null,
+      newWafers: '25', actLot: null, actMode: '', tiStep: '10', tiTool: 'SPT-01', toValue: '',
+      dispLot: null, dispOption: 'Release', dispComment: '', aiReqs: [], aiNext: 1,
+      toolCheck: {}, review: {}, alerts: [], histLot: 'L0004', selTool: 'SPT-02'
+    };
+  }
+
+  change(fn) {
+    const s = JSON.parse(JSON.stringify(this.state));
+    s.clock += 2;
+    fn(s);
+    this.setState(s);
+  }
+
+  user(s) { return s.role === 'Engineer' ? 'eng.tan' : 'op.lim'; }
+
+  findLot(s, id) { return s.lots.find((l) => l.id === id); }
+
+  say(kind, text) { this.setState({ msg: { kind: kind, text: text } }); }
+
+  advance(s, lot, t) {
+    const idx = this.steps().findIndex((x) => x.seq === lot.step);
+    const next = this.steps()[idx + 1];
+    lot.tool = null;
+    if (next) {
+      lot.step = next.seq;
+      lot.status = 'Waiting';
+    } else {
+      lot.step = null;
+      lot.status = 'Completed';
+      this.ev(lot, t, 'Completed', null, null, 'system');
+    }
+    return next;
+  }
+
+  createLot() {
+    const n = parseInt(this.state.newWafers, 10);
+    if (!(n >= 1 && n <= 25)) { this.say('err', 'Wafer count must be a whole number from 1 to 25.'); return; }
+    this.change((s) => {
+      const id = 'L' + String(s.nextNum).padStart(4, '0');
+      s.nextNum += 1;
+      const lot = { id: id, wafers: n, status: 'Waiting', step: 10, tool: null, holdReason: '', holdKind: '', reworks: 0, events: [] };
+      this.ev(lot, this.time(s.clock), 'Created', 10, null, this.user(s));
+      s.lots.push(lot);
+      s.actLot = id; s.actMode = 'in'; s.tiStep = '10'; s.tiTool = 'SPT-01';
+      s.msg = { kind: 'ok', text: 'Created ' + id + ' with ' + n + ' wafers. It is waiting at step 10 (Bottom electrode deposition).' };
+    });
+  }
+
+  doTrackIn() {
+    const st0 = this.state;
+    const lot = st0.lots.find((l) => l.id === st0.actLot);
+    if (!lot) return;
+    const seq = Number(st0.tiStep);
+    const tool = st0.tiTool;
+    const tl = this.tools().find((x) => x.code === tool);
+    let err = '';
+    if (lot.status === 'OnHold') err = lot.id + ' is on hold. An engineer must release, rework or scrap it first.';
+    else if (lot.status === 'Completed' || lot.status === 'Scrapped') err = lot.id + ' is ' + lot.status.toLowerCase() + ', so it cannot be tracked in.';
+    else if (lot.status === 'InProcess') err = lot.id + ' is already in process on ' + lot.tool + '. Track it out first.';
+    else if (seq < lot.step) err = 'Rejected: step ' + seq + ' is already done for ' + lot.id + '. Repeating a step needs an engineer’s rework decision.';
+    else if (seq > lot.step) err = 'Rejected: ' + lot.id + ' is at step ' + lot.step + '. Skipping to step ' + seq + ' is not allowed.';
+    else if (tl.step !== seq) err = 'Rejected: ' + tool + ' is not qualified for step ' + seq + '.';
+    else if (st0.toolCheck[tool]) err = 'Rejected: ' + tool + ' is blocked until an engineer checks it (Tools & SPC page).';
+    if (err) { this.say('err', err); return; }
+    this.change((s) => {
+      const l = this.findLot(s, lot.id);
+      l.status = 'InProcess';
+      l.tool = tool;
+      this.ev(l, this.time(s.clock), 'Track in', seq, tool, this.user(s));
+      s.actMode = 'out';
+      s.toValue = '';
+      s.msg = { kind: 'ok', text: l.id + ' tracked in at step ' + seq + ' on ' + tool + '. Enter the measurement when the run finishes.' };
+    });
+  }
+
+  doTrackOut() {
+    const st0 = this.state;
+    const lot = st0.lots.find((l) => l.id === st0.actLot);
+    if (!lot || lot.status !== 'InProcess') { this.say('err', 'Only a lot that is in process can be tracked out.'); return; }
+    const v = parseFloat(String(st0.toValue).replace(',', '.'));
+    if (isNaN(v)) { this.say('err', 'Enter the measurement as a number.'); return; }
+    this.change((s) => {
+      const l = this.findLot(s, lot.id);
+      const st = this.step(l.step);
+      const tool = l.tool;
+      const t = this.time(s.clock);
+      const result = this.classify(st, v);
+      this.ev(l, t, 'Track out', st.seq, tool, this.user(s), { value: v, unit: st.unit, result: result, spec: st.lsl + '–' + st.usl + ' ' + st.unit });
+      s.actLot = null;
+      s.actMode = '';
+      if (result === 'Fail') {
+        l.status = 'OnHold'; l.tool = null; l.holdKind = 'fail';
+        l.holdReason = st.m + ' ' + v + ' ' + st.unit + ' is outside spec ' + st.lsl + '–' + st.usl + ' ' + st.unit + ' on ' + tool + '.';
+        this.ev(l, t, 'Hold', st.seq, tool, 'system', { comment: 'Auto hold: ' + l.holdReason });
+        const held = [];
+        s.lots.forEach((o) => {
+          if (o.id === l.id) return;
+          const ran = o.events.some((e) => e.type === 'Track out' && e.tool === tool);
+          if (!ran || (o.status !== 'Waiting' && o.status !== 'InProcess')) return;
+          o.status = 'OnHold'; o.tool = null; o.holdKind = 'excursion';
+          o.holdReason = 'Containment: this lot also ran on ' + tool + ', which just failed ' + l.id + '. Check it before it continues.';
+          this.ev(o, t, 'Hold', o.step, tool, 'system', { comment: o.holdReason });
+          held.push(o.id);
+        });
+        s.review[tool] = s.lots.filter((o) => o.status === 'Completed' && o.events.some((e) => e.type === 'Track out' && e.tool === tool)).map((o) => o.id);
+        s.toolCheck[tool] = true;
+        s.msg = { kind: 'err', text: 'Out of spec. ' + l.id + ' is on hold. ' + (held.length ? held.join(' and ') + ' also held for containment. ' : '') + tool + ' is blocked until an engineer checks it.' };
+      } else if (result === 'Warning') {
+        const next = this.advance(s, l, t);
+        s.alerts.unshift({ t: t, text: tool + ' gave ' + st.m + ' ' + v + ' ' + st.unit + ' on ' + l.id + ', inside spec but outside control limits ' + st.lcl + '–' + st.ucl + '. Check it for drift.' });
+        s.msg = { kind: 'warn', text: 'Inside spec but outside control limits. ' + l.id + (next ? ' moves on to step ' + next.seq : ' is completed') + ', and an engineer is alerted to check ' + tool + '.' };
+      } else {
+        const next = this.advance(s, l, t);
+        s.msg = { kind: 'ok', text: 'Pass. ' + l.id + (next ? ' moved to step ' + next.seq + ' (' + next.name + ').' : ' completed all steps.') };
+      }
+    });
+  }
+
+  applyDisp(id, option, comment) {
+    this.change((s) => {
+      const l = this.findLot(s, id);
+      if (!l || l.status !== 'OnHold') return;
+      const t = this.time(s.clock);
+      const kind = l.holdKind;
+      const at = l.step;
+      l.holdReason = ''; l.holdKind = '';
+      if (option === 'Scrap') {
+        this.ev(l, t, 'Scrap', at, null, 'eng.tan', { comment: comment });
+        l.status = 'Scrapped'; l.step = null;
+        s.msg = { kind: 'ok', text: id + ' scrapped and removed from production.' };
+      } else if (option === 'Rework') {
+        this.ev(l, t, 'Rework', at, null, 'eng.tan', { comment: comment });
+        l.status = 'Waiting'; l.reworks += 1;
+        s.msg = { kind: 'ok', text: id + ' sent to rework. It is waiting to redo step ' + at + '.' };
+      } else {
+        this.ev(l, t, 'Release', at, null, 'eng.tan', { comment: comment });
+        if (kind === 'fail') {
+          const next = this.advance(s, l, t);
+          s.msg = { kind: 'ok', text: id + ' released as is' + (next ? ' and moved to step ' + next.seq + '.' : ' and completed.') };
+        } else {
+          l.status = 'Waiting';
+          s.msg = { kind: 'ok', text: id + ' released. It continues at step ' + at + '.' };
+        }
+      }
+      s.dispLot = null; s.dispComment = '';
+      s.aiReqs = s.aiReqs.filter((r) => r.lot !== id);
+    });
+  }
+
+  confirmDisp() {
+    const st0 = this.state;
+    if (st0.role !== 'Engineer') { this.say('err', 'Only an engineer can release, rework or scrap a held lot. Switch the role at the top right.'); return; }
+    if (!String(st0.dispComment).trim()) { this.say('err', 'Add a reason for the decision. It is saved in the lot history.'); return; }
+    this.applyDisp(st0.dispLot, st0.dispOption, String(st0.dispComment).trim());
+  }
+
+  simulateAi() {
+    const held = this.state.lots.filter((l) => l.status === 'OnHold' && !this.state.aiReqs.some((r) => r.lot === l.id));
+    if (!held.length) { this.say('err', 'There is no held lot for the AI to ask about. Fail a measurement first.'); return; }
+    this.change((s) => {
+      const l = this.findLot(s, held[0].id);
+      const t = this.time(s.clock);
+      s.aiReqs.push({ id: s.aiNext, lot: l.id, t: t, note: 'ai-assistant (for krhong) called request_disposition. It cannot release lots itself.' });
+      s.aiNext += 1;
+      this.ev(l, t, 'AI request', l.step, null, 'ai-assistant', { source: 'MCP', comment: 'Asked to release; waiting for an engineer' });
+      s.msg = { kind: 'warn', text: 'The AI assistant asked to release ' + l.id + '. The request waits for an engineer below.' };
+    });
+  }
+
+  approveAi(r) {
+    if (this.state.role !== 'Engineer') { this.say('err', 'Only an engineer can approve an AI request. Switch the role at the top right.'); return; }
+    this.applyDisp(r.lot, 'Release', 'Approved AI request #' + r.id);
+  }
+
+  rejectAi(r) {
+    if (this.state.role !== 'Engineer') { this.say('err', 'Only an engineer can reject an AI request. Switch the role at the top right.'); return; }
+    this.change((s) => {
+      s.aiReqs = s.aiReqs.filter((x) => x.id !== r.id);
+      const l = this.findLot(s, r.lot);
+      if (l) this.ev(l, this.time(s.clock), 'AI request rejected', l.step, null, 'eng.tan', { comment: 'Request #' + r.id + ' rejected' });
+      s.msg = { kind: 'ok', text: 'AI request #' + r.id + ' rejected. ' + r.lot + ' stays on hold.' };
+    });
+  }
+
+  clearTool(code) {
+    if (this.state.role !== 'Engineer') { this.say('err', 'Only an engineer can clear a machine. Switch the role at the top right.'); return; }
+    this.change((s) => {
+      s.toolCheck[code] = false;
+      delete s.review[code];
+      s.msg = { kind: 'ok', text: code + ' checked and cleared. It can run lots again.' };
+    });
+  }
+
+  renderVals() {
+    const s = this.state;
+    const steps = this.steps();
+    const tools = this.tools();
+    const go = (k) => () => this.setState({ screen: k, msg: null });
+    const chips = {
+      Waiting: ['#eef1f5', '#3d4756', 'Waiting'],
+      InProcess: ['#e0eaff', '#1d4ed8', 'In process'],
+      OnHold: ['#fde8e7', '#b42318', 'On hold'],
+      Completed: ['#e3f5ea', '#17683a', 'Completed'],
+      Scrapped: ['#ececee', '#3f3f46', 'Scrapped']
+    };
+    const stepLabel = (seq) => { const st = this.step(seq); return st ? seq + ' · ' + st.short : '—'; };
+    const heldLots = s.lots.filter((l) => l.status === 'OnHold');
+    const checkCodes = Object.keys(s.toolCheck).filter((k) => s.toolCheck[k]);
+
+    const titles = {
+      lots: ['Lots', 'Create lots and move them through the route, one step at a time.'],
+      holds: ['Holds', 'Lots stopped by the system. An engineer decides what happens next.'],
+      history: ['Lot history', 'Everything that happened to a lot, in order.'],
+      tools: ['Tools & SPC', 'How each machine is performing, from the recorded measurements.']
+    };
+    const nav = [['lots', 'Lots'], ['holds', 'Holds'], ['history', 'Lot history'], ['tools', 'Tools & SPC']].map((p) => {
+      const badge = p[0] === 'holds' && heldLots.length ? String(heldLots.length) : (p[0] === 'tools' && checkCodes.length ? String(checkCodes.length) : '');
+      return { label: p[1], go: go(p[0]), bg: s.screen === p[0] ? '#1e293b' : 'transparent', fg: s.screen === p[0] ? '#ffffff' : '#cbd5e1', badge: badge, hasBadge: badge !== '' };
+    });
+
+    const msgColors = { ok: ['#e3f5ea', '#17683a', '#a6dcb9'], err: ['#fde8e7', '#8f1f14', '#f5b5af'], warn: ['#fff4e0', '#7a4300', '#f3cf8f'] };
+    const mc = s.msg ? msgColors[s.msg.kind] : msgColors.ok;
+
+    const lots = s.lots.slice().sort((a, b) => b.id.localeCompare(a.id)).map((l) => {
+      const c = chips[l.status];
+      const rowBg = s.actLot === l.id ? '#f3f7ff' : '#ffffff';
+      return {
+        id: l.id, wafers: l.wafers, stepText: stepLabel(l.step), tool: l.tool || '—',
+        statusText: c[2], chipBg: c[0], chipFg: c[1], rowBg: rowBg,
+        canIn: l.status === 'Waiting', canOut: l.status === 'InProcess', isHeld: l.status === 'OnHold',
+        openIn: () => { const tl = tools.find((x) => x.step === l.step); this.setState({ actLot: l.id, actMode: 'in', tiStep: String(l.step), tiTool: tl ? tl.code : 'SPT-01', msg: null }); },
+        openOut: () => this.setState({ actLot: l.id, actMode: 'out', toValue: '', msg: null }),
+        openHold: () => this.setState({ screen: 'holds', dispLot: l.id, dispOption: 'Release', dispComment: '', msg: null }),
+        openHist: () => this.setState({ screen: 'history', histLot: l.id, msg: null })
+      };
+    });
+
+    const act = s.lots.find((l) => l.id === s.actLot);
+    const actSt = act && act.step ? this.step(act.step) : null;
+    const panelIn = !!act && s.actMode === 'in';
+    const panelOut = !!act && s.actMode === 'out' && !!actSt;
+
+    const dl = s.lots.find((l) => l.id === s.dispLot && l.status === 'OnHold');
+    const canRework = !!dl && dl.holdKind === 'fail' && dl.reworks < 1;
+    const opt = (name) => s.dispOption === name ? ['#1d4ed8', '#e0eaff', '#1d4ed8'] : ['#cfd6e0', '#ffffff', '#1f2937'];
+    let dispHint = '';
+    if (dl) {
+      const nx = steps[steps.findIndex((x) => x.seq === dl.step) + 1];
+      if (s.dispOption === 'Release') dispHint = dl.holdKind === 'fail' ? 'Accept the lot as it is. It moves on to ' + (nx ? 'step ' + nx.seq + '.' : 'completion.') : 'The lot is fine. It continues at step ' + dl.step + '.';
+      else if (s.dispOption === 'Rework') dispHint = 'Redo step ' + dl.step + ' once. This is the only approved way to repeat a step.';
+      else dispHint = 'Remove the lot from production. It cannot be undone.';
+    }
+
+    const lotOptions = s.lots.slice().sort((a, b) => b.id.localeCompare(a.id)).map((l) => ({ value: l.id, label: l.id + ' · ' + chips[l.status][2] }));
+    const hl = s.lots.find((l) => l.id === s.histLot) || s.lots[0];
+    const resColors = { Pass: ['#e3f5ea', '#17683a'], Warning: ['#fff4e0', '#7a4300'], Fail: ['#fde8e7', '#b42318'] };
+    const histRows = hl.events.map((e) => {
+      const rc = resColors[e.result] || ['#ffffff', '#1f2937'];
+      const mcp = e.source === 'MCP';
+      const alarm = e.type === 'Hold';
+      return {
+        t: e.t, type: e.type, stepText: e.seq ? stepLabel(e.seq) : '—', tool: e.tool || '—',
+        valueText: e.value === null ? '—' : e.value + ' ' + e.unit, spec: e.spec || '—',
+        hasResult: !!e.result, result: e.result, resBg: rc[0], resFg: rc[1],
+        user: e.user, source: e.source, srcBg: mcp ? '#efe9ff' : '#eef1f5', srcFg: mcp ? '#5b21b6' : '#3d4756',
+        comment: e.comment, rowBg: alarm ? '#fff7f6' : '#ffffff'
+      };
+    });
+
+    const outs = [];
+    s.lots.forEach((l) => l.events.forEach((e) => { if (e.type === 'Track out') outs.push({ lot: l.id, t: e.t, tool: e.tool, value: e.value, result: e.result }); }));
+    outs.sort((a, b) => (a.t + a.lot).localeCompare(b.t + b.lot));
+    const toolRows = tools.map((t) => {
+      const mine = outs.filter((o) => o.tool === t.code);
+      const blocked = !!s.toolCheck[t.code];
+      return {
+        code: t.code, stepText: stepLabel(t.step), runs: mine.length,
+        pass: mine.filter((o) => o.result === 'Pass').length,
+        warn: mine.filter((o) => o.result === 'Warning').length,
+        fail: mine.filter((o) => o.result === 'Fail').length,
+        status: blocked ? 'Check required' : 'Ready', stBg: blocked ? '#fde8e7' : '#e3f5ea', stFg: blocked ? '#b42318' : '#17683a',
+        rowBg: s.selTool === t.code ? '#f3f7ff' : '#ffffff',
+        pick: () => this.setState({ selTool: t.code })
+      };
+    });
+
+    const selT = tools.find((t) => t.code === s.selTool) || tools[1];
+    const cst = this.step(selT.step);
+    const pts = outs.filter((o) => o.tool === selT.code);
+    const vals = pts.map((o) => o.value);
+    const span = cst.usl - cst.lsl;
+    let ymin = cst.lsl - span * 0.25, ymax = cst.usl + span * 0.25;
+    vals.forEach((v) => { if (v < ymin) ymin = v - span * 0.1; if (v > ymax) ymax = v + span * 0.1; });
+    const top = 16, bottom = 214;
+    const Y = (v) => Math.round((top + (ymax - v) / (ymax - ymin) * (bottom - top)) * 10) / 10;
+    const n = pts.length;
+    const X = (i) => Math.round(70 + (i + 0.5) * 554 / Math.max(n, 1));
+    const fillFor = { Pass: '#1d4ed8', Warning: '#d97706', Fail: '#d92d20' };
+    const points = pts.map((o, i) => ({ cx: X(i), cy: Y(o.value), ly: Math.min(Y(o.value) + 20, 244), fill: fillFor[o.result], lot: o.lot }));
+    const mean = n ? vals.reduce((a, b) => a + b, 0) / n : 0;
+    const sd = n > 1 ? Math.sqrt(vals.reduce((a, v) => a + (v - mean) * (v - mean), 0) / (n - 1)) : 0;
+    const cpk = n > 1 && sd > 0 ? Math.min(cst.usl - mean, mean - cst.lsl) / (3 * sd) : null;
+    const dp = cst.seq === 30 ? 3 : 1;
+    const checks = checkCodes.map((code) => {
+      const rv = s.review[code] || [];
+      return { code: code, review: rv.length ? 'Completed lots that also ran on it need a review: ' + rv.join(', ') + '.' : 'No completed lots need a review.', clear: () => this.clearTool(code) };
+    });
+
+    const gridFor = (max) => {
+      const step = max <= 6 ? 1 : Math.ceil(max / 5);
+      const lines = [];
+      for (let k = 0; k <= max; k += step) { const y = Math.round(130 - k / max * 118); lines.push({ y: y, ty: y + 3, label: String(k) }); }
+      return lines;
+    };
+    const wipFill = { Waiting: '#94a3b8', InProcess: '#1d4ed8', OnHold: '#b42318' };
+    const wipCounts = steps.map((st) => {
+      const c = {};
+      ['Waiting', 'InProcess', 'OnHold'].forEach((k) => { c[k] = s.lots.filter((l) => l.step === st.seq && l.status === k).length; });
+      return c;
+    });
+    const wipMax = Math.max(3, ...wipCounts.map((c) => c.Waiting + c.InProcess + c.OnHold));
+    const wipBars = [], wipLabels = [];
+    steps.forEach((st, i) => {
+      const x = 42 + i * 52;
+      let y = 130;
+      ['Waiting', 'InProcess', 'OnHold'].forEach((k) => {
+        const n = wipCounts[i][k];
+        if (!n) return;
+        const h = Math.round(n / wipMax * 118);
+        y -= h;
+        wipBars.push({ x: x, y: y, h: h, fill: wipFill[k] });
+      });
+      const total = wipCounts[i].Waiting + wipCounts[i].InProcess + wipCounts[i].OnHold;
+      wipLabels.push({ x: x + 14, step: String(st.seq), name: st.short.split(' ')[0], total: total ? String(total) : '', ty: y - 5 });
+    });
+
+    const resFill = { Pass: '#1d4ed8', Warning: '#e8922a', Fail: '#8f1f14' };
+    const resMax = Math.max(1, ...tools.map((t) => outs.filter((o) => o.tool === t.code).length));
+    const resRows = [], resSegs = [];
+    tools.forEach((t, i) => {
+      const y = 8 + i * 28;
+      const mine = outs.filter((o) => o.tool === t.code);
+      let x = 62;
+      ['Pass', 'Warning', 'Fail'].forEach((k) => {
+        const n = mine.filter((o) => o.result === k).length;
+        if (!n) return;
+        const w = Math.round(n / resMax * 206);
+        resSegs.push({ x: x, y: y, w: w, fill: resFill[k] });
+        x += w;
+      });
+      resRows.push({ code: t.code, y: y, ty: y + 12, total: String(mine.length), totalX: Math.min(x + 5, 274) });
+    });
+
+    const nowHour = Math.floor(s.clock / 60);
+    const hours = [];
+    for (let h = 6; h <= nowHour; h += 1) hours.push(h);
+    const hourCounts = hours.map((h) => outs.filter((o) => parseInt(o.t.slice(0, 2), 10) === h).length);
+    const tputMax = Math.max(3, ...hourCounts);
+    const slot = 264 / Math.max(hours.length, 1);
+    const tputBars = hours.map((h, i) => {
+      const n = hourCounts[i];
+      const bh = Math.round(n / tputMax * 118);
+      const bw = Math.round(Math.min(slot * 0.6, 34));
+      const cx = Math.round(30 + slot * (i + 0.5));
+      return { x: cx - Math.round(bw / 2), y: 130 - bh, w: bw, h: bh, cx: cx, ty: 130 - bh - 5, hour: String(h).padStart(2, '0') + ':00', count: n ? String(n) : '', fill: h === nowHour ? '#93b4f5' : '#1d4ed8' };
+    });
+
+    return {
+      wipGrid: gridFor(wipMax), wipBars: wipBars, wipLabels: wipLabels,
+      wipAria: 'Lots at each step: ' + steps.map((st, i) => st.seq + ' has ' + (wipCounts[i].Waiting + wipCounts[i].InProcess + wipCounts[i].OnHold)).join(', '),
+      resRows: resRows, resSegs: resSegs,
+      resAria: 'Track-out results by machine: ' + tools.map((t) => t.code + ' ' + outs.filter((o) => o.tool === t.code).length + ' runs').join(', '),
+      tputGrid: gridFor(tputMax), tputBars: tputBars,
+      tputAria: 'Track-outs per hour: ' + hours.map((h, i) => h + ':00 ' + hourCounts[i]).join(', '),
+      nav: nav, resetDemo: () => this.setState(this.seed()),
+      pageTitle: titles[s.screen][0], pageSub: titles[s.screen][1], clockText: this.time(s.clock),
+      setOperator: () => this.setState({ role: 'Operator' }), setEngineer: () => this.setState({ role: 'Engineer' }),
+      opBg: s.role === 'Operator' ? '#1d4ed8' : '#ffffff', opFg: s.role === 'Operator' ? '#ffffff' : '#1f2937',
+      engBg: s.role === 'Engineer' ? '#1d4ed8' : '#ffffff', engFg: s.role === 'Engineer' ? '#ffffff' : '#1f2937',
+      hasMsg: !!s.msg, msgText: s.msg ? s.msg.text : '', msgBg: mc[0], msgFg: mc[1], msgBorder: mc[2], dismissMsg: () => this.setState({ msg: null }),
+      isLots: s.screen === 'lots', isHolds: s.screen === 'holds', isHistory: s.screen === 'history', isTools: s.screen === 'tools',
+      kWip: s.lots.filter((l) => l.status === 'Waiting' || l.status === 'InProcess').length, kHeld: heldLots.length,
+      kDone: s.lots.filter((l) => l.status === 'Completed').length, kTools: checkCodes.length,
+      newWafers: s.newWafers, onNewWafers: (e) => this.setState({ newWafers: e.target.value }), createLot: () => this.createLot(),
+      lots: lots,
+      panelEmpty: !panelIn && !panelOut, panelIn: panelIn, panelOut: panelOut, actId: act ? act.id : '',
+      actStepNum: act && act.step ? act.step : '', closePanel: () => this.setState({ actLot: null, actMode: '' }),
+      stepOptions: steps.map((st) => ({ value: String(st.seq), label: st.seq + ' · ' + st.name })),
+      toolOptions: tools.map((t) => ({ value: t.code, label: t.code + ' (step ' + t.step + ')' + (s.toolCheck[t.code] ? ' · check required' : '') })),
+      tiStep: s.tiStep, tiTool: s.tiTool,
+      onTiStep: (e) => this.setState({ tiStep: e.target.value }), onTiTool: (e) => this.setState({ tiTool: e.target.value }),
+      doTrackIn: () => this.doTrackIn(),
+      outStep: actSt ? actSt.seq + ' · ' + actSt.name : '', outTool: act && actSt ? (act.tool || '') + ' · ' + actSt.recipe : '',
+      outSpec: actSt ? actSt.lsl + '–' + actSt.usl + ' ' + actSt.unit : '', outCtrl: actSt ? actSt.lcl + '–' + actSt.ucl + ' ' + actSt.unit : '',
+      outMeasure: actSt ? actSt.m + ' (' + actSt.unit + ')' : '', outHint: actSt ? actSt.hint : '',
+      toValue: s.toValue, onToValue: (e) => this.setState({ toValue: e.target.value }), doTrackOut: () => this.doTrackOut(),
+      held: heldLots.map((l) => ({
+        id: l.id, stepText: stepLabel(l.step), reason: l.holdReason,
+        kind: l.holdKind === 'fail' ? 'Failed measurement' : 'Tool containment',
+        kindBg: l.holdKind === 'fail' ? '#fde8e7' : '#fff4e0', kindFg: l.holdKind === 'fail' ? '#b42318' : '#7a4300',
+        border: s.dispLot === l.id ? '#1d4ed8' : '#e3e8ef',
+        open: () => this.setState({ dispLot: l.id, dispOption: 'Release', dispComment: '' })
+      })),
+      noHeld: heldLots.length === 0,
+      aiRows: s.aiReqs.map((r) => ({ t: r.t, lot: r.lot, note: r.note, approve: () => this.approveAi(r), reject: () => this.rejectAi(r) })),
+      noAi: s.aiReqs.length === 0, simulateAi: () => this.simulateAi(),
+      noDisp: !dl, hasDisp: !!dl, dispId: dl ? dl.id : '', dispReason: dl ? dl.holdReason : '', canRework: canRework,
+      pickRelease: () => this.setState({ dispOption: 'Release' }), pickRework: () => this.setState({ dispOption: 'Rework' }), pickScrap: () => this.setState({ dispOption: 'Scrap' }),
+      relBorder: opt('Release')[0], relBg: opt('Release')[1], relFg: opt('Release')[2],
+      rewBorder: opt('Rework')[0], rewBg: opt('Rework')[1], rewFg: opt('Rework')[2],
+      scrBorder: opt('Scrap')[0], scrBg: opt('Scrap')[1], scrFg: opt('Scrap')[2],
+      dispHint: dispHint, dispComment: s.dispComment, onDispComment: (e) => this.setState({ dispComment: e.target.value }),
+      confirmDisp: () => this.confirmDisp(), cancelDisp: () => this.setState({ dispLot: null, dispComment: '' }),
+      needEngineer: s.role !== 'Engineer',
+      lotOptions: lotOptions, histLot: hl.id, onHistLot: (e) => this.setState({ histLot: e.target.value }),
+      hStatus: chips[hl.status][2], hChipBg: chips[hl.status][0], hChipFg: chips[hl.status][1],
+      hStep: stepLabel(hl.step), hWafers: hl.wafers, hCount: hl.events.length, histRows: histRows,
+      hasChecks: checks.length > 0, checks: checks, alerts: s.alerts.slice(0, 3),
+      toolRows: toolRows, selTool: selT.code, chartMeasure: cst.m + ' (' + cst.unit + ') at step ' + cst.seq,
+      chartAria: 'Control chart of ' + cst.m + ' on ' + selT.code + ' with ' + n + ' runs',
+      bandTop: Y(cst.ucl), bandH: Math.max(Y(cst.lcl) - Y(cst.ucl), 0),
+      yUsl: Y(cst.usl), yLsl: Y(cst.lsl), yUcl: Y(cst.ucl), yLcl: Y(cst.lcl), yTgt: Y(cst.target),
+      yUslT: Y(cst.usl) + 4, yLslT: Y(cst.lsl) + 4, yUclT: Y(cst.ucl) + 4, yLclT: Y(cst.lcl) + 4,
+      lUsl: 'USL ' + cst.usl, lLsl: 'LSL ' + cst.lsl, lUcl: 'UCL ' + cst.ucl, lLcl: 'LCL ' + cst.lcl,
+      linePts: points.map((p) => p.cx + ',' + p.cy).join(' '), points: points, noPoints: n === 0,
+      sN: n, sMean: n ? mean.toFixed(dp) : '—', sSd: n > 1 ? sd.toFixed(dp + 1) : '—',
+      sCpk: cpk === null ? '—' : cpk.toFixed(2), cpkColor: cpk === null ? '#1f2937' : (cpk >= 1.33 ? '#17683a' : '#b42318')
+    };
+  }
+}
+</script>
+</body>
+</html>
