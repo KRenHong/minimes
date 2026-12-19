@@ -39,3 +39,23 @@ pick them up. A line is ticked when the later task has done it.
       block of the same machine.
 - [ ] **Not planned (known limit):** before 09:00 the seed data is dated yesterday (Q8), so "Track-outs per
       hour" starts empty.
+
+## From Task 05
+
+- [ ] **Task 07:** `MasterDataService` has no read methods yet. The Master data page reads the route and the
+      machines through `LotService.GetRouteAsync` / `GetMachinesAsync`. Add the reads that `get_step_spec` and
+      the `mes://route/BAW-2600A` resource need when they are written.
+- [ ] **Not planned (known limit):** the qualification grid has no concurrency token. If two engineers save
+      the grid from pages loaded at the same time, the last save wins. Only a row that is added twice or deleted
+      twice gives the "changed at the same moment" message.
+- [ ] **Not planned (known limit):** the R17 "empty line" count and the insert of the new step are two
+      statements. A lot created in the same instant could start on the line just before the step is saved.
+- [ ] **Not planned (known limit):** `vw_SpcByTool` casts Cpk to `decimal(38,6)`. A Cpk above about 10^22 (only
+      possible with values near the 14-digit maximum and a standard deviation near 0) cannot be read into a C#
+      `decimal`.
+- [ ] **Optional:** on the Lots page the route table shows an empty "Machines" cell for a step that has no
+      qualified machine yet. The Master data page says it in words.
+- [ ] **Not planned (known limit):** a track-in saved between the qualification grid's check for
+      running lots and its delete can leave a lot `InProcess` on a machine that is no longer
+      qualified for that step (R16). Same kind of gap as the R17 count.
+- [ ] **Optional:** `tests/SaveSpy.cs` repeats much of `SaveProbe.cs` and uses `eventData.Context!`.

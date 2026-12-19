@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MiniMes.Web.Data.Views;
 using MiniMes.Web.Domain;
 
 namespace MiniMes.Web.Data;
@@ -8,7 +9,7 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
     private const int CodeLength = 20;
     private const int LotNumberLength = 10;
     private const int UserNameLength = 50;
-    private const int NameLength = 100;
+    private const int NameLength = NameText.MaxLength;
     private const int CommentLength = ReasonText.MaxLength;
     private const int JsonLength = 2000;
 
@@ -27,6 +28,13 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
     public DbSet<Lot> Lots => Set<Lot>();
     public DbSet<LotEvent> LotEvents => Set<LotEvent>();
     public DbSet<DispositionRequest> DispositionRequests => Set<DispositionRequest>();
+
+    // The four SQL views of PLAN.md section 8. Read only: a view row has no key, so EF Core cannot
+    // track or save it.
+    public DbSet<WipByStepRow> WipByStep => Set<WipByStepRow>();
+    public DbSet<YieldByToolRow> YieldByTool => Set<YieldByToolRow>();
+    public DbSet<CycleTimeRow> CycleTimes => Set<CycleTimeRow>();
+    public DbSet<SpcByToolRow> SpcByTool => Set<SpcByToolRow>();
 
     // Rules for every property of a type, so no single column can be forgotten.
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -109,6 +117,9 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
         {
             message.Property(m => m.Name).HasMaxLength(NameLength);
             message.Property(m => m.Body).HasMaxLength(JsonLength);
+
+            // The message log of one machine, newest first (Equipment page, Task 06).
+            message.HasIndex(m => new { m.EquipmentId, m.Timestamp });
         });
 
         modelBuilder.Entity<Lot>(lot =>
@@ -130,6 +141,15 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
             // LotEvent has no navigation property for this foreign key (see LotEvent.cs), so
             // EF Core cannot find the relationship by itself.
             lotEvent.HasOne<RecipeVersion>().WithMany().HasForeignKey(e => e.RecipeVersionId);
+
+            // The history of one lot in time order (History page, vw_CycleTime).
+            lotEvent.HasIndex(e => new { e.LotId, e.Timestamp });
+
+            // The track-outs of one machine (vw_SpcByTool, vw_YieldByTool, the control chart).
+            // INCLUDE stores the two columns in the index too, so reading them needs no extra trip
+            // to the table. See docs/query-plan.md.
+            lotEvent.HasIndex(e => new { e.EquipmentId, e.Type, e.Timestamp })
+                .IncludeProperties(e => new { e.Measurement, e.Result });
         });
 
         modelBuilder.Entity<DispositionRequest>(request =>
@@ -143,6 +163,42 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
                 .IsUnique()
                 .HasFilter("[Status] = N'Pending'")
                 .HasDatabaseName("IX_DispositionRequests_OnePendingPerLot");
+        });
+
+        // The views are created by hand-written SQL in the AddReportingViews migration. ToView
+        // tells EF Core to read from them and never to create a table for them.
+        modelBuilder.Entity<WipByStepRow>(view =>
+        {
+            view.HasNoKey().ToView("vw_WipByStep");
+            view.Property(v => v.StepName).HasMaxLength(NameLength);
+        });
+
+        modelBuilder.Entity<YieldByToolRow>(view =>
+        {
+            view.HasNoKey().ToView("vw_YieldByTool");
+            view.Property(v => v.MachineCode).HasMaxLength(CodeLength);
+            view.Property(v => v.StepName).HasMaxLength(NameLength);
+        });
+
+        modelBuilder.Entity<CycleTimeRow>(view =>
+        {
+            view.HasNoKey().ToView("vw_CycleTime");
+            view.Property(v => v.LotNumber).HasMaxLength(LotNumberLength);
+            view.Property(v => v.StepName).HasMaxLength(NameLength);
+            view.Property(v => v.MachineCode).HasMaxLength(CodeLength);
+        });
+
+        modelBuilder.Entity<SpcByToolRow>(view =>
+        {
+            view.HasNoKey().ToView("vw_SpcByTool");
+            view.Property(v => v.MachineCode).HasMaxLength(CodeLength);
+            view.Property(v => v.RecipeName).HasMaxLength(NameLength);
+
+            // The view casts its statistics to these types. Six decimals and more keep the numbers
+            // as exact as the C# formulas in SpcStatistics (see vw_SpcByTool).
+            view.Property(v => v.Mean).HasPrecision(38, 10);
+            view.Property(v => v.StandardDeviation).HasPrecision(38, 10);
+            view.Property(v => v.Cpk).HasPrecision(38, 6);
         });
 
         // R8: deleting a machine or a lot must never delete history with it. This loop stays

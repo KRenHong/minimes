@@ -1,0 +1,28 @@
+@model LimitInputsModel
+@{
+    // The five limits of a recipe version (R15), used by "Add a step" and "New version". Text
+    // inputs, not type="number": the page reads them itself, the same way in every Windows language
+    // (NumberInput). Prefill is the active version for a new version, and null for a new step.
+    var prefill = Model.Prefill;
+    (string Name, string Label, decimal? Value)[] limits =
+    [
+        ("lsl", "LSL", prefill?.Lsl),
+        ("lcl", "LCL", prefill?.Lcl),
+        ("target", "Target", prefill?.Target),
+        ("ucl", "UCL", prefill?.Ucl),
+        ("usl", "USL", prefill?.Usl)
+    ];
+}
+
+<div class="row g-2 mt-1">
+    @foreach (var limit in limits)
+    {
+        var id = $"{Model.Prefix}-{limit.Name}";
+        <div class="col">
+            <label for="@id" class="form-label">@limit.Label</label>
+            <input id="@id" name="@limit.Name" type="text" inputmode="decimal" autocomplete="off" required class="form-control"
+                   value="@(limit.Value is decimal value ? DisplayText.Number(value) : null)" />
+        </div>
+    }
+</div>
+<div class="form-hint mt-1">LSL ≤ LCL ≤ target ≤ UCL ≤ USL, at most 4 decimals, with a point for decimals.</div>

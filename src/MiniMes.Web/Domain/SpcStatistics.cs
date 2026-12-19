@@ -1,6 +1,8 @@
 namespace MiniMes.Web.Domain;
 
 // The statistics of a control chart (SPC: statistical process control).
+// The pages read these numbers from the SQL view vw_SpcByTool. This class is the same formulas in
+// plain C#: the readable definition, and what the database tests check the view against.
 public static class SpcStatistics
 {
     // Needs at least one value.

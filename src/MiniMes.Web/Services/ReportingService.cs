@@ -5,7 +5,8 @@ using MiniMes.Web.Domain;
 namespace MiniMes.Web.Services;
 
 // Numbers for the charts and tables. It only reads, so it has no role check: everyone may look.
-// Task 05 moves several of these queries into SQL views. The result types stay the same.
+// WIP by step, yield by machine and the SPC summaries come from the SQL views of PLAN.md section 8.
+// The result types are the same as before the views, so the pages did not change.
 public class ReportingService(MesDbContext db)
 {
     public async Task<KpiCounts> GetKpiCountsAsync()
@@ -23,46 +24,39 @@ public class ReportingService(MesDbContext db)
             MachinesToCheck: await db.Equipment.CountAsync(e => e.NeedsCheck));
     }
 
-    // Starts from the steps, so a step without lots is in the list with zeros.
+    // The counts come from the view vw_WipByStep, which only has rows for steps with lots. The
+    // steps are read too, so a step without lots is in the list with zeros.
     public async Task<List<WipCount>> GetWipByStepAsync()
     {
-        return await db.RouteSteps
+        var steps = await db.RouteSteps
             .OrderBy(s => s.Sequence)
+            .Select(s => new { s.Sequence, s.ShortName })
+            .ToListAsync();
+        var counts = await db.WipByStep.ToListAsync();
+
+        int Count(int sequence, LotStatus status) =>
+            counts.SingleOrDefault(c => c.StepSequence == sequence && c.Status == status)?.LotCount ?? 0;
+
+        return steps
             .Select(s => new WipCount(
                 s.Sequence,
                 s.ShortName,
-                db.Lots.Count(l => l.CurrentStepId == s.Id && l.Status == LotStatus.Waiting),
-                db.Lots.Count(l => l.CurrentStepId == s.Id && l.Status == LotStatus.InProcess),
-                db.Lots.Count(l => l.CurrentStepId == s.Id && l.Status == LotStatus.OnHold)))
-            .ToListAsync();
+                Count(s.Sequence, LotStatus.Waiting),
+                Count(s.Sequence, LotStatus.InProcess),
+                Count(s.Sequence, LotStatus.OnHold)))
+            .ToList();
     }
 
+    // From the view vw_YieldByTool. It already lists a qualified machine without runs, with zeros.
+    // MachineYield works out the yield itself from the counts; the view's YieldPercent column is
+    // for people who read the view in SQL, and a test checks that both agree.
     public async Task<List<MachineYield>> GetYieldByMachineAsync()
     {
-        var used = await db.LotEvents
-            .Where(e => e.Type == LotEventType.TrackOut)
-            .GroupBy(e => new { e.Equipment!.Code, e.RouteStep!.Sequence, e.RouteStep.ShortName })
-            .Select(g => new MachineYield(
-                g.Key.Code,
-                g.Key.Sequence,
-                g.Key.ShortName,
-                g.Count(),
-                g.Count(e => e.Result == MeasurementResult.Pass),
-                g.Count(e => e.Result == MeasurementResult.Warning),
-                g.Count(e => e.Result == MeasurementResult.Fail)))
-            .ToListAsync();
-
-        // A machine that is qualified for a step but has not run yet is shown with zeros.
-        var qualified = await db.EquipmentQualifications
-            .Select(q => new MachineYield(q.Equipment.Code, q.RouteStep.Sequence, q.RouteStep.ShortName, 0, 0, 0, 0))
-            .ToListAsync();
-        var unused = qualified.Where(
-            q => !used.Any(u => u.MachineCode == q.MachineCode && u.StepSequence == q.StepSequence));
-
-        return used.Concat(unused)
+        return await db.YieldByTool
             .OrderBy(y => y.StepSequence)
             .ThenBy(y => y.MachineCode)
-            .ToList();
+            .Select(y => new MachineYield(y.MachineCode, y.StepSequence, y.StepName, y.Runs, y.Pass, y.Warning, y.Fail))
+            .ToListAsync();
     }
 
     // From the first hour with a track-out today up to the current hour. Empty when there was none.
@@ -128,39 +122,17 @@ public class ReportingService(MesDbContext db)
     }
 
     // One summary per step and recipe version that the machine has run, newest version first.
+    // The view vw_SpcByTool does the statistics in SQL, with the same formulas as SpcStatistics.
     public async Task<List<SpcSummary>> GetSpcSummariesAsync(string machineCode)
     {
-        // "!": a TrackOut event always has a step, a measurement and limits (R3).
-        var runs = await db.LotEvents
-            .Where(e => e.Type == LotEventType.TrackOut && e.Equipment!.Code == machineCode)
-            .Select(e => new
-            {
-                StepSequence = e.RouteStep!.Sequence,
-                RecipeName = e.RecipeName!,
-                RecipeVersion = e.RecipeVersion!.Value,
-                Lsl = e.LslAtTime!.Value,
-                Usl = e.UslAtTime!.Value,
-                Measurement = e.Measurement!.Value
-            })
-            .ToListAsync();
-
-        // Lsl and Usl do not split a group further: all runs of one version have the same limits
-        // (R15). They are in the key so that the summary can read them, like a column in GROUP BY.
-        return runs
-            .GroupBy(r => new { r.StepSequence, r.RecipeName, r.RecipeVersion, r.Lsl, r.Usl })
-            .Select(g =>
-            {
-                var measurements = g.Select(r => r.Measurement).ToList();
-                var mean = SpcStatistics.Mean(measurements);
-                var standardDeviation = SpcStatistics.SampleStandardDeviation(measurements);
-                return new SpcSummary(
-                    machineCode, g.Key.StepSequence, g.Key.RecipeName, g.Key.RecipeVersion,
-                    measurements.Count, mean, standardDeviation, g.Key.Lsl, g.Key.Usl,
-                    SpcStatistics.Cpk(mean, standardDeviation, g.Key.Lsl, g.Key.Usl));
-            })
+        return await db.SpcByTool
+            .Where(s => s.MachineCode == machineCode)
             .OrderBy(s => s.StepSequence)
             .ThenByDescending(s => s.RecipeVersion)
-            .ToList();
+            .Select(s => new SpcSummary(
+                s.MachineCode, s.StepSequence, s.RecipeName, s.RecipeVersion,
+                s.Runs, s.Mean, s.StandardDeviation, s.Lsl, s.Usl, s.Cpk))
+            .ToListAsync();
     }
 
     public async Task<ControlChart> GetControlChartAsync(SpcSummary summary)

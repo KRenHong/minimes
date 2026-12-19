@@ -22,6 +22,149 @@ namespace MiniMes.Web.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("MiniMes.Web.Data.Views.CycleTimeRow", b =>
+                {
+                    b.Property<string>("LotNumber")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("MachineCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal>("Minutes")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("StepName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("StepSequence")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("TrackInAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("TrackInEventId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("TrackOutAt")
+                        .HasColumnType("datetime2");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("vw_CycleTime", (string)null);
+                });
+
+            modelBuilder.Entity("MiniMes.Web.Data.Views.SpcByToolRow", b =>
+                {
+                    b.Property<decimal?>("Cpk")
+                        .HasPrecision(38, 6)
+                        .HasColumnType("decimal(38,6)");
+
+                    b.Property<decimal>("Lsl")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("MachineCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal>("Mean")
+                        .HasPrecision(38, 10)
+                        .HasColumnType("decimal(38,10)");
+
+                    b.Property<string>("RecipeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("RecipeVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Runs")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("StandardDeviation")
+                        .HasPrecision(38, 10)
+                        .HasColumnType("decimal(38,10)");
+
+                    b.Property<int>("StepSequence")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Usl")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("vw_SpcByTool", (string)null);
+                });
+
+            modelBuilder.Entity("MiniMes.Web.Data.Views.WipByStepRow", b =>
+                {
+                    b.Property<int>("LotCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("StepName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("StepSequence")
+                        .HasColumnType("int");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("vw_WipByStep", (string)null);
+                });
+
+            modelBuilder.Entity("MiniMes.Web.Data.Views.YieldByToolRow", b =>
+                {
+                    b.Property<int>("Fail")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MachineCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Pass")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Runs")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StepName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("StepSequence")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Warning")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("YieldPercent")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("vw_YieldByTool", (string)null);
+                });
+
             modelBuilder.Entity("MiniMes.Web.Domain.DispositionRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -186,9 +329,9 @@ namespace MiniMes.Web.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EquipmentId");
-
                     b.HasIndex("LotId");
+
+                    b.HasIndex("EquipmentId", "Timestamp");
 
                     b.ToTable("EquipmentMessages");
                 });
@@ -353,13 +496,15 @@ namespace MiniMes.Web.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EquipmentId");
-
-                    b.HasIndex("LotId");
-
                     b.HasIndex("RecipeVersionId");
 
                     b.HasIndex("RouteStepId");
+
+                    b.HasIndex("LotId", "Timestamp");
+
+                    b.HasIndex("EquipmentId", "Type", "Timestamp");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EquipmentId", "Type", "Timestamp"), new[] { "Measurement", "Result" });
 
                     b.ToTable("LotEvents");
                 });

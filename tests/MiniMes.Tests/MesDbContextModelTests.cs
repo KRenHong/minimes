@@ -44,7 +44,7 @@ public class MesDbContextModelTests
             "Recipes", "RouteSteps", "Routes"
         ];
 
-        var actual = GetModel(db).GetEntityTypes().Select(t => t.GetTableName()!);
+        var actual = GetTables(db).Select(t => t.GetTableName()!);
 
         Assert.Equal(expected.Order(), actual.Order());
     }
@@ -73,7 +73,7 @@ public class MesDbContextModelTests
     {
         using var db = CreateContext();
 
-        var floating = GetAllColumns(db)
+        var floating = GetEveryColumn(db)
             .Where(p => GetPlainType(p) == typeof(double) || GetPlainType(p) == typeof(float))
             .Select(GetFullName);
 
@@ -88,10 +88,11 @@ public class MesDbContextModelTests
         [
             "DispositionRequests.RequestedAction", "DispositionRequests.Source",
             "DispositionRequests.Status", "EquipmentEvents.Type", "EquipmentMessages.Direction",
-            "LotEvents.Result", "LotEvents.Source", "LotEvents.Type", "Lots.HoldKind", "Lots.Status"
+            "LotEvents.Result", "LotEvents.Source", "LotEvents.Type", "Lots.HoldKind", "Lots.Status",
+            "vw_WipByStep.Status"
         ];
 
-        var enums = GetAllColumns(db).Where(p => GetPlainType(p).IsEnum).ToList();
+        var enums = GetEveryColumn(db).Where(p => GetPlainType(p).IsEnum).ToList();
 
         Assert.Equal(expected.Order(), enums.Select(GetFullName).Order());
         Assert.All(enums, p => Assert.Equal("nvarchar(30)", p.GetColumnType()));
@@ -103,7 +104,7 @@ public class MesDbContextModelTests
     public void Model_EveryEnumValue_IsStoredAsItsName()
     {
         using var db = CreateContext();
-        var enums = GetAllColumns(db).Where(p => GetPlainType(p).IsEnum);
+        var enums = GetEveryColumn(db).Where(p => GetPlainType(p).IsEnum);
 
         Assert.All(enums, property =>
         {
@@ -177,7 +178,7 @@ public class MesDbContextModelTests
     {
         using var db = CreateContext();
 
-        var unlimited = GetAllColumns(db)
+        var unlimited = GetEveryColumn(db)
             .Where(p => p.GetColumnType() == "nvarchar(max)")
             .Select(GetFullName);
 
@@ -336,13 +337,67 @@ public class MesDbContextModelTests
     }
 
     // The tests above check the model; this one checks that the migrations create that same model.
+    // Q22: the second index of section 8 has its own migration, so it can be measured before and after.
     [Fact]
     public void Migrations_MatchTheModel()
     {
         using var db = CreateContext();
 
-        Assert.Contains(db.Database.GetMigrations(), name => name.EndsWith("_InitialCreate"));
+        var names = db.Database.GetMigrations().Select(name => name[(name.IndexOf('_') + 1)..]);
+
+        Assert.Equal(["InitialCreate", "AddReportingViews", "AddLotEventsEquipmentIndex"], names);
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    // Section 8: four views, read only. Without a key EF Core cannot track or save a row, and
+    // without a table name it never creates a table for them.
+    [Fact]
+    public void Views_AreKeylessAndHaveNoTable()
+    {
+        using var db = CreateContext();
+
+        var views = GetModel(db).GetEntityTypes().Where(t => t.GetViewName() is not null).ToList();
+
+        Assert.Equal(["vw_CycleTime", "vw_SpcByTool", "vw_WipByStep", "vw_YieldByTool"], views.Select(v => v.GetViewName()).Order());
+        Assert.All(views, view =>
+        {
+            Assert.Null(view.FindPrimaryKey());
+            Assert.Null(view.GetTableName());
+        });
+    }
+
+    // The statistics are wider than the table columns, so they keep the precision of the C# formulas.
+    [Fact]
+    public void Views_DecimalColumns_HaveTheTypesThatTheViewsCastTo()
+    {
+        using var db = CreateContext();
+        string[] expected =
+        [
+            "vw_CycleTime.Minutes decimal(18,4)",
+            "vw_SpcByTool.Cpk decimal(38,6)", "vw_SpcByTool.Lsl decimal(18,4)",
+            "vw_SpcByTool.Mean decimal(38,10)", "vw_SpcByTool.StandardDeviation decimal(38,10)",
+            "vw_SpcByTool.Usl decimal(18,4)", "vw_YieldByTool.YieldPercent decimal(18,4)"
+        ];
+
+        var decimals = GetEveryColumn(db)
+            .Where(p => p.DeclaringType.GetTableName() is null && GetPlainType(p) == typeof(decimal))
+            .Select(p => $"{GetFullName(p)} {p.GetColumnType()}");
+
+        Assert.Equal(expected, decimals.Order());
+    }
+
+    [Theory]
+    [InlineData("LotEvents", "LotId,Timestamp", "")]
+    [InlineData("LotEvents", "EquipmentId,Type,Timestamp", "Measurement,Result")]
+    [InlineData("EquipmentMessages", "EquipmentId,Timestamp", "")]
+    public void Indexes_FromSection8_ExistWithTheirIncludedColumns(string table, string columns, string included)
+    {
+        using var db = CreateContext();
+
+        var index = GetIndex(db, table, columns);
+
+        Assert.False(index.IsUnique);
+        Assert.Equal(included, string.Join(",", index.GetIncludeProperties() ?? []));
     }
 
     // The server name does not exist, so a test that tried to connect would fail.
@@ -371,7 +426,20 @@ public class MesDbContextModelTests
         return GetTable(db, table).GetProperties().Single(p => p.GetColumnName() == column);
     }
 
+    // The tables of section 4. A keyless view entity (section 8) has no table name.
+    private static List<IEntityType> GetTables(MesDbContext db)
+    {
+        return GetModel(db).GetEntityTypes().Where(t => t.GetTableName() is not null).ToList();
+    }
+
+    // Every column of every table of section 4.
     private static List<IProperty> GetAllColumns(MesDbContext db)
+    {
+        return GetTables(db).SelectMany(t => t.GetProperties()).ToList();
+    }
+
+    // The table columns and the view columns together.
+    private static List<IProperty> GetEveryColumn(MesDbContext db)
     {
         return GetModel(db).GetEntityTypes().SelectMany(t => t.GetProperties()).ToList();
     }
@@ -384,7 +452,7 @@ public class MesDbContextModelTests
 
     private static string GetFullName(IProperty property)
     {
-        return $"{property.DeclaringType.GetTableName()}.{property.GetColumnName()}";
+        return $"{property.DeclaringType.GetTableName() ?? property.DeclaringType.GetViewName()}.{property.GetColumnName()}";
     }
 
     // decimal? and decimal are the same column type, so drop the "?".

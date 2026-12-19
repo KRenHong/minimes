@@ -10,6 +10,36 @@ public class Recipe
     public RouteStep RouteStep { get; set; } = null!;
     public List<RecipeVersion> Versions { get; } = [];
 
+    // R17 and Q2: a new step's recipe starts with v1, and v1 is active at once. Otherwise the step
+    // could not run until an engineer activated it as well.
+    public static Recipe CreateWithFirstVersion(
+        string name, string measurementName, string unit,
+        decimal lsl, decimal lcl, decimal target, decimal ucl, decimal usl,
+        string createdBy, DateTime utcNow)
+    {
+        RecipeVersion.CheckLimits(lsl, lcl, target, ucl, usl);
+
+        var recipe = new Recipe { Name = NameText.Clean(name, "recipe name") };
+        recipe.Versions.Add(new RecipeVersion
+        {
+            Version = 1,
+
+            // The MES stores machine settings but does not use them. A new recipe has none yet.
+            Parameters = "{}",
+            MeasurementName = NameText.Clean(measurementName, "measurement name"),
+            Unit = NameText.Clean(unit, "unit"),
+            Lsl = lsl,
+            Lcl = lcl,
+            Target = target,
+            Ucl = ucl,
+            Usl = usl,
+            IsActive = true,
+            CreatedAt = utcNow,
+            CreatedBy = createdBy
+        });
+        return recipe;
+    }
+
     // All methods below need every version of the recipe to be loaded.
 
     // Single() throws when there is not exactly one, so a lot can never start on a guess.

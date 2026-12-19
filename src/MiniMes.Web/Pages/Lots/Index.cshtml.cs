@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MiniMes.Web.Domain;
@@ -108,14 +107,11 @@ public class IndexModel(LotService lotService, ReportingService reportingService
         }
     }
 
-    // The measurement is posted as text and read here. ASP.NET Core would read a decimal with the
-    // computer's language setting, and on German Windows "200.5" would become 2005. A comma is
-    // refused, because "1,015" can mean two different numbers.
+    // The measurement is posted as text. NumberInput reads it the same way on every computer; the
+    // Master data page uses it for the recipe limits too.
     public static bool TryParseMeasurement(string? text, out decimal value)
     {
-        const NumberStyles allowed = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
-            | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
-        return decimal.TryParse(text, allowed, CultureInfo.InvariantCulture, out value);
+        return NumberInput.TryParse(text, out value);
     }
 
     private void ShowOutcome(TrackOutOutcome outcome)

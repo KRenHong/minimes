@@ -25,10 +25,28 @@ public class RecipeVersion
 
     public Recipe Recipe { get; set; } = null!;
 
+    // The limit columns are decimal(18,4): 14 digits before the point and 4 after it.
+    private const int LimitDecimals = 4;
+    private const decimal MaxLimit = 99_999_999_999_999.9999m;
+
     // R15: the same rule as the database check constraint. Checking it here as well gives the
     // user a readable message instead of a SQL error.
     public static void CheckLimits(decimal lsl, decimal lcl, decimal target, decimal ucl, decimal usl)
     {
+        decimal[] limits = [lsl, lcl, target, ucl, usl];
+
+        // R15: SQL Server would round 1012.00004 to 1012.0000, so the stored version would not be
+        // the one the engineer typed. A number that is too large would fail as a database error.
+        if (limits.Any(limit => decimal.Round(limit, LimitDecimals) != limit))
+        {
+            throw new DomainException($"A limit can have at most {LimitDecimals} decimals.");
+        }
+
+        if (limits.Any(limit => Math.Abs(limit) > MaxLimit))
+        {
+            throw new DomainException("A limit is too large. It can have at most 14 digits before the decimal point.");
+        }
+
         var inOrder = lsl <= lcl && lcl <= target && target <= ucl && ucl <= usl;
         if (!inOrder)
         {

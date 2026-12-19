@@ -14,6 +14,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<LotService>();
 builder.Services.AddScoped<ReportingService>();
+builder.Services.AddScoped<MasterDataService>();
 
 var app = builder.Build();
 

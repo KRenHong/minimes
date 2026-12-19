@@ -22,6 +22,36 @@ public class Equipment
         return Qualifications.Any(q => q.RouteStepId == step.Id);
     }
 
+    // R16: needs Qualifications to be loaded. Qualifying twice changes nothing.
+    public void Qualify(RouteStep step)
+    {
+        if (IsQualifiedFor(step))
+        {
+            return;
+        }
+
+        Qualifications.Add(new EquipmentQualification { EquipmentId = Id, RouteStepId = step.Id, Equipment = this, RouteStep = step });
+    }
+
+    // R16: needs Qualifications to be loaded, and every lot that is in process. A lot that runs on
+    // this machine at this step must be able to finish there. Returns the removed row, because the
+    // caller has to tell EF Core to delete it.
+    public EquipmentQualification Unqualify(RouteStep step, IEnumerable<Lot> lotsInProcess)
+    {
+        var running = lotsInProcess.FirstOrDefault(
+            l => l.Status == LotStatus.InProcess && l.CurrentEquipmentId == Id && l.CurrentStepId == step.Id);
+        if (running is not null)
+        {
+            throw new DomainException(
+                $"Rejected: {running.LotNumber} is in process on {Code} at step {step.Sequence}. Track it out before unqualifying {Code}.");
+        }
+
+        // Single: asking to unqualify a machine that is not qualified is a mistake in the caller.
+        var qualification = Qualifications.Single(q => q.RouteStepId == step.Id);
+        Qualifications.Remove(qualification);
+        return qualification;
+    }
+
     // R5: a machine that gave a failed measurement runs nothing until an engineer checks it.
     public void Block(string userName, string comment, DateTime utcNow)
     {

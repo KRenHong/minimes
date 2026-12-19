@@ -84,7 +84,7 @@ public class LotService(MesDbContext db)
     public async Task<DispositionOutcome> DecideAsync(
         string lotNumber, DispositionAction action, string reason, byte[] rowVersion, Actor actor)
     {
-        CheckEngineer(actor, "release, rework or scrap a held lot");
+        EngineerCheck.Require(actor, "release, rework or scrap a held lot");
 
         var lot = await LoadLotWithRequestsAsync(lotNumber, rowVersion);
         var route = await LoadRouteAsync(lot);
@@ -125,7 +125,7 @@ public class LotService(MesDbContext db)
     // R11: approving does what the request asks for.
     public async Task<DispositionOutcome> ApproveRequestAsync(int requestId, byte[] rowVersion, Actor actor)
     {
-        CheckEngineer(actor, "approve an AI request");
+        EngineerCheck.Require(actor, "approve an AI request");
 
         var lot = await LoadLotWithRequestsAsync(await GetLotNumberAsync(requestId), rowVersion);
         var request = lot.DispositionRequests.Single(r => r.Id == requestId);
@@ -140,7 +140,7 @@ public class LotService(MesDbContext db)
     // R11: the lot stays on hold.
     public async Task<DispositionRequest> RejectRequestAsync(int requestId, byte[] rowVersion, Actor actor)
     {
-        CheckEngineer(actor, "reject an AI request");
+        EngineerCheck.Require(actor, "reject an AI request");
 
         var lot = await LoadLotWithRequestsAsync(await GetLotNumberAsync(requestId), rowVersion);
         var request = lot.DispositionRequests.Single(r => r.Id == requestId);
@@ -154,7 +154,7 @@ public class LotService(MesDbContext db)
     // R12: an engineer checked the machine.
     public async Task ClearMachineAsync(string machineCode, string comment, Actor actor)
     {
-        CheckEngineer(actor, "clear a machine");
+        EngineerCheck.Require(actor, "clear a machine");
 
         var machine = await db.Equipment.SingleOrDefaultAsync(e => e.Code == machineCode)
             ?? throw new DomainException($"There is no machine {machineCode}.");
@@ -248,15 +248,6 @@ public class LotService(MesDbContext db)
         if (!allowedRoles.Contains(actor.Role))
         {
             throw new DomainException($"The role {actor.Role} is not allowed to {action}.");
-        }
-    }
-
-    // R6, R11, R12: the actions that only an engineer may do.
-    private static void CheckEngineer(Actor actor, string action)
-    {
-        if (actor.Role != UserRole.Engineer)
-        {
-            throw new DomainException($"Only an engineer can {action}. Switch the role at the top right.");
         }
     }
 

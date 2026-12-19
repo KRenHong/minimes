@@ -1,9 +1,240 @@
 @page
+@model IndexModel
 @{
     ViewData["Title"] = "Master data";
-    ViewData["Subtitle"] = "Route, recipe versions and machine qualification.";
+    ViewData["Subtitle"] = "Route, recipe versions and machine qualification. Everyone can look; only an engineer can change them.";
+
+    var steps = Model.Route.Steps.OrderBy(s => s.Sequence).ToList();
 }
 
-<div class="card">
-    <div class="card-body text-secondary">This page is built in Task 05.</div>
+@if (!Model.IsEngineer)
+{
+    @* R9: only a hint. The service refuses an operator who sends a form anyway. *@
+    <div class="notice notice-warning" id="operator-hint">
+        <div>You are signed in as an operator. You can look at the master data. Switch to Engineer at the top right to change it.</div>
+    </div>
+}
+
+@* ---- 1. Route (R17) ---- *@
+<div class="card mb-3" id="route">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">1. Route @Model.Route.Name v@(Model.Route.Version)</h2>
+            <div class="text-secondary">The steps in order. Renaming a step is always allowed. The history shows the new name.</div>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table" id="steps">
+            <thead>
+                <tr><th>Step</th><th>Name</th><th>Short name</th><th>Recipe</th><th>Qualified machines</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var step in steps)
+                {
+                    var active = step.Recipe.GetActiveVersion();
+                    var machineCodes = step.Qualifications.Select(q => q.Equipment.Code).Order().ToList();
+
+                    <tr id="step-@step.Sequence">
+                        <td class="fw-bold">@step.Sequence</td>
+                        @if (Model.RenameStep == step.Sequence)
+                        {
+                            <td colspan="5">
+                                <form method="post" asp-page-handler="Rename" id="rename" class="row g-2 align-items-end">
+                                    <input type="hidden" name="sequence" value="@step.Sequence" />
+                                    <div class="col">
+                                        <label for="rename-name" class="form-label">Name</label>
+                                        <input id="rename-name" name="name" value="@step.Name" maxlength="@NameText.MaxLength" required class="form-control" />
+                                    </div>
+                                    <div class="col">
+                                        <label for="rename-short-name" class="form-label">Short name</label>
+                                        <input id="rename-short-name" name="shortName" value="@step.ShortName" maxlength="@NameText.MaxLength" required class="form-control" />
+                                    </div>
+                                    <div class="col-auto btn-list">
+                                        <button type="submit" class="btn btn-primary">Save name</button>
+                                        <a class="btn" asp-page="/MasterData/Index">Cancel</a>
+                                    </div>
+                                </form>
+                            </td>
+                        }
+                        else
+                        {
+                            <td>@step.Name</td>
+                            <td>@step.ShortName</td>
+                            <td class="text-nowrap">@step.Recipe.Name v@(active.Version)</td>
+                            <td>
+                                @if (machineCodes.Count == 0)
+                                {
+                                    @* A new step starts without machines (R17), and R2 refuses a track-in there until one is qualified. *@
+                                    <span class="text-danger">None yet. Qualify a machine in section 3 before a lot can be tracked in here.</span>
+                                }
+                                else
+                                {
+                                    <span class="font-monospace">@string.Join(", ", machineCodes)</span>
+                                }
+                            </td>
+                            <td class="text-end"><a class="btn btn-sm" asp-page="/MasterData/Index" asp-route-rename="@step.Sequence">Rename</a></td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card-body border-top">
+        <h3 class="card-title mb-1">Add a step</h3>
+        <p class="text-secondary">
+            Only on an empty line: no lot may be waiting, in process or on hold. The new step gets its own recipe,
+            whose v1 is active at once. A new step has no qualified machine, so qualify one in section 3 before
+            a lot can be tracked in there. Lots that are already completed keep the history they have.
+        </p>
+        <form method="post" asp-page-handler="AddStep" id="add-step">
+            <div class="row g-2">
+                <div class="col-sm-2">
+                    <label for="new-sequence" class="form-label">Sequence</label>
+                    <input id="new-sequence" name="sequence" type="number" min="1" step="1" required class="form-control" placeholder="e.g. 60" />
+                </div>
+                <div class="col-sm-5">
+                    <label for="new-name" class="form-label">Step name</label>
+                    <input id="new-name" name="name" maxlength="@NameText.MaxLength" required class="form-control" placeholder="e.g. Final inspection" />
+                </div>
+                <div class="col-sm-5">
+                    <label for="new-short-name" class="form-label">Short name</label>
+                    <input id="new-short-name" name="shortName" maxlength="@NameText.MaxLength" required class="form-control" placeholder="e.g. Inspection" />
+                </div>
+                <div class="col-sm-4">
+                    <label for="new-recipe" class="form-label">Recipe name</label>
+                    <input id="new-recipe" name="recipeName" maxlength="@NameText.MaxLength" required class="form-control" placeholder="e.g. INSPECT-STD" />
+                </div>
+                <div class="col-sm-5">
+                    <label for="new-measurement" class="form-label">Measurement</label>
+                    <input id="new-measurement" name="measurementName" maxlength="@NameText.MaxLength" required class="form-control" placeholder="e.g. Defect count" />
+                </div>
+                <div class="col-sm-3">
+                    <label for="new-unit" class="form-label">Unit</label>
+                    <input id="new-unit" name="unit" maxlength="@NameText.MaxLength" required class="form-control" placeholder="e.g. defects" />
+                </div>
+            </div>
+            <partial name="_LimitInputs" model="@(new LimitInputsModel("new", null))" />
+            <button type="submit" class="btn btn-primary mt-3">Add step</button>
+        </form>
+    </div>
+</div>
+
+@* ---- 2. Recipes (R15) ---- *@
+<h2 class="mt-4 mb-2">2. Recipes</h2>
+<p class="text-secondary">
+    A version is never edited. New limits make a new version, which stays inactive until it is activated.
+    Activating one version makes the active one inactive. A lot that is in process keeps the version it started with.
+</p>
+
+@foreach (var step in steps)
+{
+    var versions = step.Recipe.Versions.OrderByDescending(v => v.Version).ToList();
+    var active = step.Recipe.GetActiveVersion();
+    var nextNumber = versions.Max(v => v.Version) + 1;
+
+    <div class="card mb-3" id="recipe-@step.Sequence">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Step @step.Sequence · <span class="font-monospace">@step.Recipe.Name</span></h3>
+                <div class="text-secondary">@active.MeasurementName (@active.Unit)</div>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-vcenter card-table">
+                <thead>
+                    <tr><th>Version</th><th>LSL</th><th>LCL</th><th>Target</th><th>UCL</th><th>USL</th><th>Created</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var version in versions)
+                    {
+                        <tr id="version-@step.Sequence-@version.Version">
+                            <td class="fw-bold">v@(version.Version)</td>
+                            <td>@DisplayText.Number(version.Lsl)</td>
+                            <td>@DisplayText.Number(version.Lcl)</td>
+                            <td>@DisplayText.Number(version.Target)</td>
+                            <td>@DisplayText.Number(version.Ucl)</td>
+                            <td>@DisplayText.Number(version.Usl)</td>
+                            <td class="text-nowrap"><span class="font-monospace">@version.CreatedBy</span> · @DisplayText.Time(version.CreatedAt)</td>
+                            <td>
+                                @if (version.IsActive)
+                                {
+                                    <span class="chip chip-Completed">Active</span>
+                                }
+                                else
+                                {
+                                    <form method="post" asp-page-handler="Activate" class="d-inline">
+                                        <input type="hidden" name="sequence" value="@step.Sequence" />
+                                        <input type="hidden" name="version" value="@version.Version" />
+                                        <button type="submit" class="btn btn-sm">Activate</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body border-top">
+            <form method="post" asp-page-handler="CreateVersion" id="new-version-@step.Sequence">
+                <input type="hidden" name="sequence" value="@step.Sequence" />
+                <div class="text-secondary">New version v@(nextNumber): a copy of the active v@(active.Version) with the limits below (@active.Unit).</div>
+                <partial name="_LimitInputs" model="@(new LimitInputsModel($"v{step.Sequence}", active))" />
+                <button type="submit" class="btn mt-3">Create v@(nextNumber)</button>
+            </form>
+        </div>
+    </div>
+}
+
+@* ---- 3. Qualification (R16) ---- *@
+<div class="card mt-4" id="qualification">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">3. Machine qualification</h2>
+            <div class="text-secondary">
+                A tick means the machine may run that step. Save stores the whole grid at once. A machine cannot be
+                unqualified for a step while a lot is in process on it there.
+            </div>
+        </div>
+    </div>
+    <form method="post" asp-page-handler="SaveQualifications" id="qualify">
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table text-center">
+                <thead>
+                    <tr>
+                        <th class="text-start">Machine</th>
+                        @foreach (var step in steps)
+                        {
+                            <th>@step.Sequence · @step.ShortName</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var machine in Model.Machines)
+                    {
+                        <tr>
+                            <td class="text-start font-monospace">@machine.Code</td>
+                            @foreach (var step in steps)
+                            {
+                                var running = Model.LotsInProcess.FirstOrDefault(l => l.CurrentEquipmentId == machine.Id && l.CurrentStepId == step.Id);
+                                var id = $"q-{machine.Code}-{step.Sequence}";
+
+                                <td>
+                                    <input type="checkbox" class="form-check-input" id="@id" name="qualified" value="@($"{machine.Code}:{step.Sequence}")"
+                                           checked="@machine.IsQualifiedFor(step)" aria-label="@machine.Code may run step @step.Sequence" />
+                                    @if (running is not null)
+                                    {
+                                        <div class="small text-secondary">@running.LotNumber running</div>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body border-top">
+            <button type="submit" class="btn btn-primary">Save qualification</button>
+        </div>
+    </form>
 </div>
