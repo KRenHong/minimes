@@ -1,0 +1,180 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Lots";
+    ViewData["Subtitle"] = "Create lots and move them through the route, one step at a time.";
+}
+
+<div class="row row-cards">
+    <div class="col-xl-7">
+        <div class="card mb-3">
+            <div class="card-body">
+                <form method="post" asp-page-handler="Create" id="create-lot" class="row align-items-end g-3">
+                    <div class="col">
+                        <h2 class="card-title mb-1">New lot</h2>
+                        <div class="text-secondary">Product @Model.Route.Name. The lot starts waiting at step @Model.Route.GetFirstStep().Sequence.</div>
+                    </div>
+                    <div class="col-auto">
+                        <label for="wafer-count" class="form-label">Wafers (1–25)</label>
+                        <input id="wafer-count" name="waferCount" type="number" min="1" max="25" value="25" required class="form-control" />
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">Create lot</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Lots</h2>
+                <div class="card-actions text-secondary">The action buttons follow each lot's status</div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table" id="lots">
+                    <thead>
+                        <tr><th>Lot</th><th>Wafers</th><th>Current step</th><th>Status</th><th>Machine</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var lot in Model.Lots)
+                        {
+                            var isSelected = lot == Model.TrackInLot || lot == Model.TrackOutLot;
+                            <tr id="@lot.LotNumber" class="@(isSelected ? "table-active" : null)">
+                                <td class="font-monospace fw-bold">@lot.LotNumber</td>
+                                <td>@lot.WaferCount</td>
+                                <td>@(lot.CurrentStep is null ? "—" : $"{lot.CurrentStep.Sequence} · {lot.CurrentStep.ShortName}")</td>
+                                <td><span class="chip chip-@lot.Status">@DisplayText.Status(lot.Status)</span></td>
+                                <td class="font-monospace">@(lot.CurrentEquipment?.Code ?? "—")</td>
+                                <td>
+                                    <div class="btn-list flex-nowrap">
+                                        @if (lot.Status == LotStatus.Waiting)
+                                        {
+                                            <a class="btn btn-sm btn-primary" asp-page="/Lots/Index" asp-route-lot="@lot.LotNumber" asp-route-panel="in">Track in</a>
+                                        }
+                                        @if (lot.Status == LotStatus.InProcess)
+                                        {
+                                            <a class="btn btn-sm btn-primary" asp-page="/Lots/Index" asp-route-lot="@lot.LotNumber" asp-route-panel="out">Track out</a>
+                                        }
+                                        @if (lot.Status == LotStatus.OnHold)
+                                        {
+                                            <a class="btn btn-sm btn-outline-danger" asp-page="/Holds/Index">Decide hold</a>
+                                        }
+                                        <a class="btn btn-sm" asp-page="/History/Index" asp-route-lotNumber="@lot.LotNumber">History</a>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-5">
+        <div class="card mb-3" id="panel">
+            <div class="card-body">
+                @if (Model.TrackInLot is { CurrentStep: not null } waitingLot)
+                {
+                    var suggestedMachine = Model.Machines.FirstOrDefault(m => m.IsQualifiedFor(waitingLot.CurrentStep));
+
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h2 class="card-title mb-0">Track in <span class="font-monospace">@waitingLot.LotNumber</span></h2>
+                        <a class="btn btn-sm" asp-page="/Lots/Index">Close</a>
+                    </div>
+                    <p class="text-secondary mt-2">
+                        The lot is waiting at step @waitingLot.CurrentStep.Sequence. Try another step or machine to see the system refuse it.
+                    </p>
+
+                    <form method="post" asp-page-handler="TrackIn" id="track-in">
+                        <input type="hidden" name="lotNumber" value="@waitingLot.LotNumber" />
+                        @* R7: which version of the lot this form was drawn from. *@
+                        <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(waitingLot.RowVersion)" />
+
+                        <label for="step" class="form-label">Step</label>
+                        <select id="step" name="step" class="form-select mb-3">
+                            @foreach (var step in Model.Route.Steps.OrderBy(s => s.Sequence))
+                            {
+                                <option value="@step.Sequence" selected="@(step.Id == waitingLot.CurrentStepId)">@step.Sequence · @step.Name</option>
+                            }
+                        </select>
+
+                        <label for="machine" class="form-label">Machine</label>
+                        <select id="machine" name="machine" class="form-select mb-3">
+                            @foreach (var machine in Model.Machines)
+                            {
+                                var steps = string.Join(", ", machine.Qualifications.Select(q => q.RouteStep.Sequence).Order());
+                                <option value="@machine.Code" selected="@(machine == suggestedMachine)">@machine.Code (step @steps)@(machine.NeedsCheck ? " · check required" : "")</option>
+                            }
+                        </select>
+
+                        <button type="submit" class="btn btn-primary w-100">Track in</button>
+                    </form>
+                }
+                else if (Model.TrackOutLot is { CurrentStep: not null, CurrentEquipment: not null, CurrentRecipeVersion: not null } runningLot)
+                {
+                    // R3: the limits of the version the lot started with, not of the one active now.
+                    var version = runningLot.CurrentRecipeVersion;
+
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h2 class="card-title mb-0">Track out <span class="font-monospace">@runningLot.LotNumber</span></h2>
+                        <a class="btn btn-sm" asp-page="/Lots/Index">Close</a>
+                    </div>
+
+                    <div class="row g-2 my-2">
+                        <div class="col-6"><div class="fact"><div>Step</div><strong>@runningLot.CurrentStep.Sequence · @runningLot.CurrentStep.Name</strong></div></div>
+                        <div class="col-6"><div class="fact"><div>Machine · recipe</div><strong>@runningLot.CurrentEquipment.Code · @version.Recipe.Name v@(version.Version)</strong></div></div>
+                        <div class="col-6"><div class="fact fact-spec"><div>Spec limits (hold if outside)</div><strong>@DisplayText.Number(version.Lsl)–@DisplayText.Number(version.Usl) @version.Unit</strong></div></div>
+                        <div class="col-6"><div class="fact fact-control"><div>Control limits (warn if outside)</div><strong>@DisplayText.Number(version.Lcl)–@DisplayText.Number(version.Ucl) @version.Unit</strong></div></div>
+                    </div>
+
+                    <form method="post" asp-page-handler="TrackOut" id="track-out">
+                        <input type="hidden" name="lotNumber" value="@runningLot.LotNumber" />
+                        @* R7: which version of the lot this form was drawn from. *@
+                        <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(runningLot.RowVersion)" />
+
+                        <label for="measurement" class="form-label">@version.MeasurementName (@version.Unit)</label>
+                        <input id="measurement" name="measurement" type="text" inputmode="decimal" autocomplete="off" required
+                               placeholder="e.g. @DisplayText.Number(version.Target)" class="form-control mb-3" />
+
+                        <button type="submit" class="btn btn-primary w-100">Track out</button>
+                    </form>
+                }
+                else
+                {
+                    <h2 class="card-title">Track in / track out</h2>
+                    <p class="text-secondary mb-0">
+                        Choose Track in or Track out on a lot. The system checks the route, the machine and the spec limits for you.
+                    </p>
+                }
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Route @Model.Route.Name v@(Model.Route.Version)</h2>
+                    <div class="text-secondary">Master data: steps, qualified machines, limits of the active recipe</div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table" id="route">
+                    <thead>
+                        <tr><th>Step</th><th>Machines</th><th>Spec</th><th>Control</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var step in Model.Route.Steps.OrderBy(s => s.Sequence))
+                        {
+                            var active = step.Recipe.GetActiveVersion();
+                            <tr>
+                                <td>@step.Sequence · @step.ShortName</td>
+                                <td class="font-monospace">@string.Join(", ", step.Qualifications.Select(q => q.Equipment.Code).Order())</td>
+                                <td class="text-nowrap">@DisplayText.Number(active.Lsl)–@DisplayText.Number(active.Usl) @active.Unit</td>
+                                <td class="text-nowrap">@DisplayText.Number(active.Lcl)–@DisplayText.Number(active.Ucl)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

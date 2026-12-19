@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
+using MiniMes.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,6 +8,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddDbContext<MesDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("Mes")));
+
+// Scoped means one object per request. CurrentUser reads the role cookie through the accessor.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<CurrentUser>();
+builder.Services.AddScoped<LotService>();
 
 var app = builder.Build();
 

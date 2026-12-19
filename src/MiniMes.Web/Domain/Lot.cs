@@ -8,6 +8,10 @@ public class Lot
     // The user name on events that the MES writes by itself.
     private const string SystemUser = "system";
 
+    // The measurement column is decimal(18,4): 14 digits before the point and 4 after it.
+    private const int MeasurementDecimals = 4;
+    private const decimal MaxMeasurement = 99_999_999_999_999.9999m;
+
     public int Id { get; set; }
     public required string LotNumber { get; set; }
     public int ProductId { get; set; }
@@ -152,6 +156,18 @@ public class Lot
         if (Status != LotStatus.InProcess)
         {
             throw new DomainException("Only a lot that is in process can be tracked out.");
+        }
+
+        // R3: SQL Server would round 1015.00004 to 1015.0000. The history would then show a value
+        // inside spec with the result Fail.
+        if (decimal.Round(measurement, MeasurementDecimals) != measurement)
+        {
+            throw new DomainException($"The measurement can have at most {MeasurementDecimals} decimals.");
+        }
+
+        if (Math.Abs(measurement) > MaxMeasurement)
+        {
+            throw new DomainException("The measurement is too large.");
         }
 
         var step = GetLoaded(CurrentStep);

@@ -1,49 +1,105 @@
-﻿<!DOCTYPE html>
+﻿@inject CurrentUser CurrentUser
+@inject LotService LotService
+@{
+    var badges = await LotService.GetBadgeCountsAsync();
+
+    // The page being shown, e.g. "/Lots/Index".
+    var currentPage = ViewContext.RouteData.Values["page"]?.ToString();
+
+    (string Page, string Label, int Badge)[] links =
+    [
+        ("/Lots/Index", "Lots", 0),
+        ("/Holds/Index", "Holds", badges.HeldLots),
+        ("/History/Index", "Lot history", 0),
+        ("/Tools/Index", "Tools & SPC", badges.BlockedMachines),
+        ("/Equipment/Index", "Equipment", 0),
+        ("/MasterData/Index", "Master data", 0)
+    ];
+
+    // After a POST a page leaves one message in TempData. Reading it also removes it, so it is
+    // shown once.
+    (string Kind, object? Text)[] messages =
+    [
+        ("success", TempData["Success"]),
+        ("warning", TempData["Warning"]),
+        ("danger", TempData["Error"])
+    ];
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - MiniMes.Web</title>
-    <script type="importmap"></script>
+    <title>@ViewData["Title"] - Mini MES</title>
     <link rel="stylesheet" href="~/lib/tabler/css/tabler.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/MiniMes.Web.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">MiniMes.Web</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
+    <div class="page">
+        <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+            <div class="container-fluid">
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Show or hide the menu">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Privacy">Privacy</a>
-                        </li>
+                <a class="navbar-brand" asp-page="/Lots/Index">Mini MES</a>
+                <div class="collapse navbar-collapse" id="sidebar-menu">
+                    <ul class="navbar-nav">
+                        @foreach (var link in links)
+                        {
+                            <li class="nav-item @(link.Page == currentPage ? "active" : null)">
+                                <a class="nav-link" asp-page="@link.Page" aria-current="@(link.Page == currentPage ? "page" : null)">
+                                    <span class="nav-link-title">@link.Label</span>
+                                    @if (link.Badge > 0)
+                                    {
+                                        <span class="badge bg-red text-red-fg ms-auto">@link.Badge</span>
+                                    }
+                                </a>
+                            </li>
+                        }
                     </ul>
+                    <div class="mt-auto p-3 small text-secondary">Data is invented for the demo.</div>
                 </div>
             </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
+        </aside>
+
+        <div class="page-wrapper">
+            <div class="page-header">
+                <div class="container-fluid">
+                    <div class="row align-items-center g-3">
+                        <div class="col">
+                            <h1 class="page-title">@ViewData["Title"]</h1>
+                            <div class="text-secondary mt-1">@ViewData["Subtitle"]</div>
+                        </div>
+                        <div class="col-auto text-secondary">
+                            Clock <span id="clock" class="font-monospace">@DateTime.Now.ToString("HH:mm:ss")</span>
+                        </div>
+                        <div class="col-auto">
+                            <form method="post" asp-page="/SwitchRole" id="switch-role" class="btn-group" role="group" aria-label="Role">
+                                <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                                <button type="submit" name="role" value="@UserRole.Operator" aria-pressed="@(CurrentUser.Role == UserRole.Operator ? "true" : "false")" class="btn @(CurrentUser.Role == UserRole.Operator ? "btn-primary" : null)">Operator · op.lim</button>
+                                <button type="submit" name="role" value="@UserRole.Engineer" aria-pressed="@(CurrentUser.Role == UserRole.Engineer ? "true" : "false")" class="btn @(CurrentUser.Role == UserRole.Engineer ? "btn-primary" : null)">Engineer · eng.tan</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <main class="page-body">
+                <div class="container-fluid">
+                    @foreach (var message in messages.Where(m => m.Text is not null))
+                    {
+                        <div class="alert alert-@message.Kind alert-dismissible" role="alert" id="banner">
+                            <div>@message.Text</div>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close this message"></button>
+                        </div>
+                    }
+
+                    @RenderBody()
+                </div>
+            </main>
+        </div>
     </div>
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - MiniMes.Web - <a asp-area="" asp-page="/Privacy">Privacy</a>
-        </div>
-    </footer>
-
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/tabler/js/tabler.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
