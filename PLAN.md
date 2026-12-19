@@ -51,7 +51,8 @@ production itself.
 5. Engineer chooses rework → history shows the full chain with source `Equipment`.
 6. Master data: create ALN-1000 v3 with tighter limits and activate it; v2 is unchanged and
    the old lots' history still shows v2.
-7. AI asks "Is SPT-02 the problem?" through MCP.
+7. AI asks "Is SPT-02 the problem?" through MCP, then is told "Release L0003" (on hold for
+   containment since step 4): it can only create a pending request, which an engineer decides.
 
 ## 2. Fixed decisions
 
@@ -71,7 +72,7 @@ production itself.
 ## 3. Repository layout
 
 ```
-MiniMes/
+minimes/   (repo root)
   CLAUDE.md, PLAN.md, README.md, MiniMes.slnx, docker-compose.yml (macOS/Linux only)
   docs/ ui-prototype.dc.html, explain/task-NN.md, query-plan.md, demo-script.md
   src/MiniMes.Web/
@@ -95,6 +96,10 @@ MiniMes/
 ## 4. Data model
 
 All enums are stored as strings (max length 30). All decimals `decimal(18,4)`.
+String lengths: codes 20, names (and units) 100, `LotNumber` 10, user names 50, comments and
+reasons 500, `Parameters` and message `Body` 2000. Nullable columns: `HoldReason`, the
+`Current*Id` columns, `DecidedBy`/`DecidedAt`, `LotId` on `EquipmentMessages`, and the step,
+equipment, recipe, measurement, result, limit and comment columns on `LotEvents`.
 **No cascade deletes anywhere** (`DeleteBehavior.Restrict` on every foreign key).
 
 | Table | Columns | Notes |
@@ -122,6 +127,7 @@ Enums:
 - `DispositionAction`: Release, Rework, Scrap
 - `RequestStatus`: Pending, Approved, Rejected
 - `MessageDirection`: HostToEquipment, EquipmentToHost
+- `EquipmentEventType`: Blocked, Cleared, Alarm
 - `SimulatedResult` (simulator setting, not stored): Normal, Drift, OutOfSpec
 
 ## 5. Business rules (the heart of the system)
@@ -134,7 +140,8 @@ Each rule ID must appear in a code comment where it is enforced, and in at least
   a lower step is rejected as a repeat, a higher step as a skip, with different messages.
   The machine must be **qualified for that step in `EquipmentQualifications`** and must not
   have `NeedsCheck`. A lot that is `OnHold`, `Completed` or `Scrapped` is rejected with a
-  clear message. On success: `InProcess`, `CurrentEquipmentId` set,
+  clear message. A lot that is already `InProcess` is rejected with "<lot> is already in process
+  on <machine>. Track it out first." On success: `InProcess`, `CurrentEquipmentId` set,
   **`CurrentRecipeVersionId` = the step's active recipe version**, event `TrackIn` with the
   recipe name and version. If the machine `IsSimulated`, R13 starts.
 - **R3 Track out.** Allowed only when `InProcess`. The limits come from the lot's
@@ -157,7 +164,8 @@ Each rule ID must appear in a code comment where it is enforced, and in at least
   `EquipmentAlarm` hold → `Waiting` at the same step. Rework: only for a `Fail` hold and only
   if `ReworkCount == 0` → `Waiting` at the same step, `ReworkCount++`. Scrap → `Scrapped`,
   current step null. Each writes its event with the reason. Any pending request for the lot
-  is closed.
+  is closed: a direct engineer decision closes it as `Rejected` (with `DecidedBy`/`DecidedAt`);
+  only approving the request itself (R11) closes it as `Approved`.
 - **R7 One transaction.** A state change and all its events (including containment and the
   equipment message that caused it) are saved in one `SaveChanges`. A
   `DbUpdateConcurrencyException` (rowversion) becomes the message "This lot was changed by
@@ -194,7 +202,7 @@ Each rule ID must appear in a code comment where it is enforced, and in at least
 - **R16 Machine qualification.** Engineer can qualify or unqualify a machine for a step.
   Unqualifying is rejected while a lot is `InProcess` on that machine at that step.
 - **R17 Route changes.** Engineer can add a step (new unique sequence, name, recipe with v1)
-  or rename a step. Adding a step, or changing sequences, is rejected while any lot on the
+  or rename a step. Adding a step is rejected while any lot on the
   route is `Waiting`, `InProcess` or `OnHold`, with the message "Route changes need an empty
   line in this demo. A real MES uses route versions for this." Renaming is always allowed.
 
@@ -215,8 +223,11 @@ versioning screen has history from the start.
 
 Machines: SPT-01, SPT-02 (**IsSimulated = true**), SPT-03, LTH-01, TRM-01, PRB-01.
 
-Seeded lots (timestamps today, local time, converted to UTC), all events by `op.lim`,
-recipe versions as above:
+Seeded lots (timestamps on the seed date, local time, converted to UTC). The seed date is today,
+or yesterday when the local time is before 09:00, so no seeded event is in the future. Events are
+by `op.lim`, source `Web`, except: `TrackOut` on SPT-02 is by user `SPT-02`, source `Equipment`
+(R3: a simulated machine reports its own result), and `Completed` is by `system`, source `System`
+(R4). Recipe versions as above:
 
 | Lot | Wafers | History | Final state |
 |---|---|---|---|
@@ -227,7 +238,9 @@ recipe versions as above:
 | L0005 | 24 | created only | Waiting at 10 |
 
 Start times: L0001 06:00, L0002 06:20, L0004 07:00 (track-in at 40 at 08:40), L0003 07:30,
-L0005 08:40. Each step: track-in +4 min, track-out +18 min after that. Seeded SPT-02
+L0005 08:40. Each step: track-in is 4 min after the previous event, track-out 18 min after that
+track-in. The only exception is L0004's track-in at step 40, fixed at 08:40. `Completed` has the
+same time as the last track-out. Seeded SPT-02
 track-outs also get matching S2F41/S2F42/S6F11/S6F12 rows in `EquipmentMessages`.
 
 ## 7. Screens (match `docs/ui-prototype.dc.html` where it covers them)
@@ -475,8 +488,9 @@ Section 10.
 
 Checks: MCP Inspector lists 7 read tools, 2 write tools, the resource and the prompt, and
 each returns data; via Claude Code: "Which lots are on hold?", "Is SPT-02 the problem?"
-(answer uses SPC, excursions and equipment status), and "Release L0006" only creates a
-pending request visible on Holds with source `Mcp` in the history. Full demo flow (all 7
+(answer uses SPC, excursions and equipment status), and "Release L0003" (on hold for
+containment after demo step 4) only creates a pending request visible on Holds with source
+`Mcp` in the history. Full demo flow (all 7
 steps) still works.
 
 ### Task 08 — Demo readiness

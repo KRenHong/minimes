@@ -4,9 +4,9 @@ Written by the `minimes-planner` agent from `CLAUDE.md`, `PLAN.md`, `docs/explai
 the repo as committed after Task 00, and `docs/ui-prototype.dc.html` where a screen matters.
 Task 09 is out of scope.
 
-This file is a plan, not a decision. Everything marked **(proposal)** or listed under
-"Open questions" (section 4) needs the owner's yes or no before a developer builds on it.
-Line numbers like `PLAN.md:143` refer to `PLAN.md` as it is now.
+Everything marked **(proposal)** or listed under "Open questions" (section 4) has been answered by
+the owner: see **section 5, Decisions**, which wins over the earlier sections.
+Line numbers like `PLAN.md:143` refer to `PLAN.md` before the decisions were recorded.
 
 **State after Task 00:** `MiniMes.slnx`; `src/MiniMes.Web` (Razor Pages template, `net10.0`,
 `Program.cs` without `UseHttpsRedirection`, Tabler 1.8.4 in `wwwroot/lib/tabler`, port 5080 in
@@ -20,27 +20,24 @@ No EF Core packages, no connection string, no `Domain/`, `Data/`, `Services/` fo
 
 ### 0.1 Names (proposal, see open question Q3 and Q4)
 
-| Item | Main checkout | Worktree for task NN |
-|---|---|---|
-| Repo folder | `C:\Users\user\Desktop\project\minimes` | `C:\Users\user\Desktop\project\minimes-wt\task-NN` |
-| Branch | `main` | `task/NN-<short-name>` |
-| Dev database | `MiniMes` | `MiniMes_wtNN` |
-| Test database | `MiniMes_Tests` | `MiniMes_Tests_wtNN` |
-| App URL | `http://localhost:5080` | `http://localhost:50NN` with NN = 80 + task number (5085, 5086, ...) |
-| Connection string key | `ConnectionStrings:Mes` in `appsettings.Development.json` | overridden by env var `ConnectionStrings__Mes` |
-| Test connection | default `MiniMes_Tests` in the test fixture | overridden by env var `MINIMES_TEST_CONNECTION` |
+| Item | Value |
+|---|---|
+| Repo folder | `C:\Users\user\Desktop\project\minimes` |
+| Branch | `main` |
+| Dev database | `MiniMes` |
+| Test database | `MiniMes_Tests` |
+| App URL | `http://localhost:5080` |
+| Connection string key | `ConnectionStrings:Mes` in `appsettings.Development.json` |
+| Test connection | default `MiniMes_Tests` in the test fixture, overridden by env var `MINIMES_TEST_CONNECTION` |
 
 PLAN.md does not name the dev database or the connection string key. `MiniMes` and `Mes` are
 proposals (Q4).
 
 ### 0.2 Build and test block (every task)
 
-Run from the repo root (or the worktree root). In a worktree, dot-source the worktree's
-`wt-env.ps1` first in **the same PowerShell call** (see 2.3): the agents' PowerShell tool does
-not keep variables between calls.
+Run from the repo root.
 
 ```powershell
-# worktree only: . .\wt-env.ps1
 dotnet build MiniMes.slnx
 dotnet test MiniMes.slnx --logger "console;verbosity=normal"
 ```
@@ -64,7 +61,7 @@ sqlcmd -S $pipe -E -d $db -Q "SELECT DB_NAME()"
 ```
 
 Below, "**[SQL]** query" means: this preamble, then `sqlcmd -S $pipe -E -d $db -Q "<query>"`.
-For the test database use `-d MiniMes_Tests` (or the worktree's test database). If columns
+For the test database use `-d MiniMes_Tests`. If columns
 are too wide to read, check `sqlcmd -?` for the column-width switches before using one.
 
 The app itself is not affected: `Microsoft.Data.SqlClient` understands
@@ -81,7 +78,7 @@ dotnet ef migrations remove --project src/MiniMes.Web   # only for a migration n
 
 Always pass `--output-dir Data/Migrations` so migrations land where `PLAN.md:79` wants them,
 not in the default `Migrations/` folder. `dotnet ef` reads the connection string through
-`Program.cs`, so `ConnectionStrings__Mes` from `wt-env.ps1` decides which database it touches.
+`Program.cs`, so the environment variable `ConnectionStrings__Mes`, if set, decides which database it touches.
 If unsure which database a command will hit, pass `--connection "<string>"` explicitly (check
 `dotnet ef database update --help` for the option first).
 
@@ -292,7 +289,7 @@ concurrency message is wired here, tested in Task 04), R9 (role check in the ser
 **Checks (PowerShell + browser)**
 
 ```powershell
-dotnet run --project src/MiniMes.Web          # worktree: -- --urls "http://localhost:$env:MINIMES_PORT"
+dotnet run --project src/MiniMes.Web
 ```
 
 | Browser action at `http://localhost:5080/Lots` | Expected |
@@ -382,7 +379,7 @@ so nothing can run beside it (2.1). Database tests start here: settle Q1 and Q10
 
 **Depends on:** Task 01 (model), Task 03 (layout, `CurrentUser`, R9 pattern, Master data
 placeholder), Task 04 (Tools page and `ReportingService`, which this task switches to the views;
-`LotService` track-in that must pick up v3). Can run **in parallel with Task 06** (2.2).
+`LotService` track-in that must pick up v3).
 
 **Rule IDs:** R15, R16, R17, R9; the views report R3/R4/R5 outcomes.
 
@@ -459,7 +456,7 @@ after v3 (Q23); a test database created with `EnsureCreated` would miss the view
 
 **Depends on:** Task 01 (`EquipmentMessages`, `SPT-02.IsSimulated`), Task 03 (`LotService`,
 Lots page), Task 04 (History page for the `Equipment` source chip, Holds page for demo step 5,
-the test fixture). Can run **in parallel with Task 05** (2.2) **only if it adds no migration**.
+the test fixture), Task 05 (views and migrations; Task 06 adds none of its own).
 
 **Rule IDs:** R13, R14, R3 (source `Equipment`, user = machine code, no manual entry on a
 simulated machine — Q6), R2 ("if the machine `IsSimulated`, R13 starts"), R7 (the S2F41 row and
@@ -500,7 +497,7 @@ append-only), R9 (simulator settings and alarms engineer-only).
 7. Confirm no model change: `git diff --stat main -- src/MiniMes.Web/Data` shows nothing, and
    `dotnet ef migrations has-pending-model-changes --project src/MiniMes.Web` reports no changes
    (check the command exists with `dotnet ef migrations --help` first). If the model really must
-   change, stop: Task 06 then has to wait for Task 05 to merge (2.4).
+   change, stop and report.
 
 **Checks (PowerShell + browser)**
 
@@ -621,117 +618,13 @@ Full demo flow 1–7 in the browser.
 
 ---
 
-## 2. Parallel schedule
+## 2. Schedule
 
-### 2.1 What can and cannot run in parallel
+Strictly one after another on `main` (decision Q30):
+01 → 02 → 03 → 04 (tag `demo-v1`) → 05 → 06 → 07 (tag `demo-v2`) → 08.
 
-| Pair | Safe? | Why |
-|---|---|---|
-| 01 ∥ 02 | **No** | 02 adds methods to the entity files 01 creates. |
-| 02 ∥ 03 | **No** | 03's `LotService` calls 02's domain methods and `DomainException`. |
-| 03 ∥ 04 | **No** | 04 builds on 03's layout, `LotService`, Lots page and placeholders. |
-| 04 ∥ 05 | **No** | 05 switches 04's Tools page and `ReportingService` to the views. |
-| 04 ∥ 06 | **No** | Both change `LotService`, the Lots page and the History page; 06 needs 04's test fixture. |
-| **05 ∥ 06** | **Yes, with conditions** | Different feature areas. Only 05 changes the migration chain; 06 must add none. Shared files: `Program.cs` (both add registrations), possibly `Domain/Equipment.cs` and `Domain/Recipe.cs`/`Lot.cs` (different methods), `wwwroot/css/site.css`. Neither should touch `_Layout.cshtml` (Task 03 already links both pages) or the Tools page beyond 05. |
-| 07 ∥ anything | **No** | Needs 05 and 06 merged. |
-| 07 ∥ 08 | **No (not worth it)** | 08's README and final check need the MCP part; the script needs only 06, but the gain is minutes. |
-
-`PLAN.md:26` says "Run the tasks in order. Do not start a task until the previous one's checks
-pass and it is committed." Running 05 and 06 in parallel is an exception the owner must approve
-(Q30). Without that approval, everything below collapses to: 01 → 02 → … → 08 on `main`.
-
-### 2.2 Schedule
-
-| Phase | Where | Tasks | Notes |
-|---|---|---|---|
-| A | `main` checkout, port 5080, `MiniMes` / `MiniMes_Tests` | 01 → 02 → 03 → 04, tag `demo-v1` | Strictly one after another. Working on `main` directly or on a short branch per task is the owner's choice; worktrees add nothing here. |
-| B | two worktrees | **05** in `minimes-wt\task-05` ∥ **06** in `minimes-wt\task-06` | Both branch from `main` at `demo-v1`. `main` is idle (no app running on 5080) to save memory. |
-| C | `main` | merge 05, rebase + merge 06 (2.4) | |
-| D | `main` | 07, tag `demo-v2` → 08 | Sequential. |
-
-### 2.3 Worktree setup (owner runs these; agents do not create worktrees)
-
-```powershell
-cd C:\Users\user\Desktop\project\minimes
-git status                                   # clean, demo-v1 committed and tagged
-git ls-files .claude CLAUDE.md PLAN.md docs/execution-plan.md   # agents and docs must be tracked, or the worktree will not have them
-git worktree add ..\minimes-wt\task-05 -b task/05-master-data main
-git worktree add ..\minimes-wt\task-06 -b task/06-simulated-machine main
-git worktree list
-```
-
-Per worktree, an **untracked** `wt-env.ps1` in the worktree root (add the line `wt-env.ps1` to
-`.git/info/exclude`, which is shared by all worktrees and never committed):
-
-```powershell
-# minimes-wt\task-05\wt-env.ps1
-$env:ConnectionStrings__Mes   = 'Server=(localdb)\MSSQLLocalDB;Database=MiniMes_wt05;Trusted_Connection=True'
-$env:MINIMES_TEST_CONNECTION  = 'Server=(localdb)\MSSQLLocalDB;Database=MiniMes_Tests_wt05;Trusted_Connection=True'
-$env:MINIMES_DB               = 'MiniMes_wt05'
-$env:MINIMES_PORT             = '5085'
-```
-Task 06: same with `wt06` and `5086`. Use the connection-string options the main
-`appsettings.Development.json` ends up using (e.g. `TrustServerCertificate`).
-
-Why environment variables and not other places:
-- `appsettings.Development.json` and `launchSettings.json` are tracked: per-worktree edits would
-  be committed or conflict at merge.
-- `dotnet user-secrets` is keyed by the project's `UserSecretsId`, which is the same in every
-  worktree, so all worktrees would share one value.
-- ASP.NET Core reads `ConnectionStrings__Mes` over `appsettings*.json`, and `dotnet ef` builds
-  the same host, so app, migrations and `database update` all follow it.
-- The test fixture reading `MINIMES_TEST_CONNECTION` (default `MiniMes_Tests`) is a proposal (Q1/Q10).
-
-Every command in a worktree starts with `. .\wt-env.ps1;` in the same PowerShell call, e.g.:
-
-```powershell
-. .\wt-env.ps1; dotnet ef database update --project src/MiniMes.Web
-. .\wt-env.ps1; dotnet test MiniMes.slnx --logger "console;verbosity=normal"
-. .\wt-env.ps1; dotnet run --project src/MiniMes.Web -- --urls "http://localhost:$env:MINIMES_PORT"
-```
-`--urls` after `--` goes to the app; command-line configuration wins over the launch profile's
-`applicationUrl`, so 5080 stays free for `main`. The first `dotnet run` in a worktree creates
-and seeds `MiniMes_wtNN` through `MigrateAsync` + `SeedData`.
-
-### 2.4 Merge order and how later work picks it up
-
-1. **Task 05 merges first.** It owns the only new migrations and changes `ReportingService`/Tools;
-   Task 06 has no migration, so rebasing 06 onto 05 never touches the migration chain.
-   ```powershell
-   # in minimes-wt\task-05, after the Task 05 commit and green checks
-   git rebase main                               # no-op if main has not moved
-   # in the main checkout
-   git merge --ff-only task/05-master-data
-   dotnet ef database update --project src/MiniMes.Web    # main's MiniMes gets the views
-   ```
-2. **Task 06 rebases onto the new `main`, re-runs everything, then merges.**
-   ```powershell
-   # in minimes-wt\task-06
-   git rebase main            # expect a small conflict in Program.cs (keep both registrations)
-   . .\wt-env.ps1; dotnet ef database update --project src/MiniMes.Web   # MiniMes_wt06 gets 05's migrations
-   . .\wt-env.ps1; dotnet build MiniMes.slnx; dotnet test MiniMes.slnx --logger "console;verbosity=normal"
-   # re-run Task 06's browser checks on port 5086
-   # in the main checkout
-   git merge --ff-only task/06-simulated-machine
-   ```
-   Rebase + `--ff-only` keeps history linear with exactly one `Task NN` commit per task
-   (CLAUDE.md). If 06's rebase brings in conflicts, the developer resolves them inside the Task 06
-   commit and re-runs every check before the merge; after the rebase, `git diff main --stat`
-   must show only Task 06 files.
-3. **Clean up** (dropping databases needs the owner's OK, Q19):
-   ```powershell
-   git worktree remove ..\minimes-wt\task-05
-   git worktree remove ..\minimes-wt\task-06
-   git branch -d task/05-master-data task/06-simulated-machine
-   ```
-   and drop `MiniMes_wt05`, `MiniMes_Tests_wt05`, `MiniMes_wt06`, `MiniMes_Tests_wt06`.
-4. **Task 07** starts in the `main` checkout after both merges: `dotnet ef database update`, run
-   the app once, run all tests, then begin. A task in a worktree picks up merged work only by
-   `git rebase main` (or a fresh `git worktree add` from `main`); the worktrees share one
-   `.git`, so no fetch or pull is needed.
-
-If Task 06 finds it needs a migration: stop Task 06, merge Task 05, rebase Task 06, and only then
-run `migrations add` on top of 05's migrations (3.1).
+A task starts only when the previous one's checks pass and it is committed and pushed. The app uses
+port 5080, the dev database is `MiniMes` and the test database is `MiniMes_Tests`.
 
 ---
 
@@ -891,3 +784,57 @@ Each needs the owner's decision. "Proposed fix" is the planner's suggestion, not
 | Q35 | `PLAN.md:198-199` (R17 "or changing sequences") | The Master data screen (`PLAN.md:266-267`) has add and rename only; nothing changes sequences. | Drop "or changing sequences" from R17, or add the action to the screen. Propose dropping it. |
 | Q36 | Section 6 | Values not given: product name, route name/version, equipment names, recipe `Parameters`, seeded message bodies. | Product `BAW-2600A` / "BAW filter die"; route `BAW-2600A` v1 (as the prototype header); equipment names like "Sputter 1"; `Parameters` a short JSON string; message bodies like the example in `PLAN.md:110`. All invented, no real company names. |
 | Q37 | Section 2.3 (`minimes-wt\task-NN`), owner's instruction to create every file and folder inside `minimes` *(added by the main session, not the planner)* | The proposed worktree folders are in `Desktop\project\minimes-wt\`, outside the repo folder. | Either allow `..\minimes-wt\` as the one exception, or put worktrees inside the repo at `.claude\worktrees\task-NN` and add `.claude/worktrees/` to `.gitignore`. Inside the repo, Glob/Grep run from the main checkout also see the worktrees' files, so searches must exclude that folder. |
+
+---
+
+## 5. Decisions
+
+The owner's final answers (2026-12-19). Where this section and an earlier one differ, **this section
+wins**. "Accepted" means the proposed fix in section 4 is the decision.
+
+| # | Decision |
+|---|---|
+| Q1 | Accepted. One xUnit collection for all database tests; `EnsureDeleted` + `Migrate` once per run; before each test delete all rows and reseed with a fixed date. |
+| Q2 | Accepted: Task 03 reads the seeded active version. A new step's v1 recipe (R17) is **active immediately**. |
+| Q3 | Accepted. Root folder name is `minimes` (PLAN.md updated). |
+| Q4 | Accepted. Dev database `MiniMes`, key `ConnectionStrings:Mes`. |
+| Q5 | Accepted. The prototype's texts are the source of the exact messages. R2's "already in process" message is now in PLAN.md. |
+| Q6 | Accepted. R3's "no manual entry on a simulated machine" is built and tested in Task 06; Task 04's check expects source `Web`. |
+| Q7 | Accepted. Delete `UnitTest1.cs` in Task 02 and mention it in `docs/explain/task-02.md`. |
+| Q8 | Accepted. `SeedData` takes the seed date; the app passes today, or yesterday before 09:00 local. Seeded `RecipeVersions.CreatedAt` = seed date 05:00 local. |
+| Q9 | Accepted. Seed timing as in the prototype (PLAN.md updated). |
+| Q10 | Accepted. Fixture reads `MINIMES_TEST_CONNECTION`, default `MiniMes_Tests`. Drop permission: see Q19. |
+| Q11 | Accepted. String lengths and nullable columns as proposed (PLAN.md updated). |
+| Q12 | Accepted. Enum `EquipmentEventType` (PLAN.md updated). |
+| Q13 | Every service write method takes an **explicit actor** (user name, role, source). Roles: `Operator`; `Engineer`; `Equipment` (may only track out from S6F11, and R14 alarm handling); `Assistant` (may only do a manual hold and create a disposition request, R10). Default role with no cookie: `Operator`. |
+| Q14 | Accepted. `Pages/SwitchRole` with `OnPost`. |
+| Q15 | Accepted. Placeholders for all five pages, `/` redirects to `/Lots`, delete `Privacy`. |
+| Q16 | Accepted. `@inject` a service in `_Layout.cshtml` and call one small async count method. |
+| Q17 | Accepted. Simulated AI request: user `ai-assistant`, source `Mcp`, action Release. |
+| Q18 | Accepted. A direct decision closes a pending request as `Rejected`; the approval path closes it as `Approved` (PLAN.md updated). |
+| Q19 | Standing permission to drop **only** `MiniMes`, `MiniMes_Tests` and `MiniMes_QueryPlan`. |
+| Q20 | Accepted. `ReportingService` is created in Task 04 with LINQ; Task 05 switches it to the views. |
+| Q21 | Accepted. `MasterDataServiceTests.cs` (Task 05), `McpToolsTests.cs` (Task 07); R8 tested in `EquipmentFlowTests` and `LotServiceTests`. |
+| Q22 | Yes, **two migrations**. Measure before/after on the throwaway database `MiniMes_QueryPlan`, filled with a few thousand synthetic `LotEvents` (never in the seed). Drop it afterwards. |
+| Q23 | Accepted. `vw_SpcByTool` groups by machine, step **and recipe version**; same for the Tools control chart. |
+| Q24 | Accepted. `Simulator:RunDelaySeconds` in `appsettings.json` (5), bound to `SimulatorOptions`. |
+| Q25 | Use `WebApplicationFactory<Program>`: add `Microsoft.AspNetCore.Mvc.Testing` 10.0.x to the test project and `public partial class Program` to the web project. |
+| Q26 | Demo step 7 uses **L0003**, on hold for containment after step 4 (PLAN.md updated). |
+| Q27 | MCP DTOs go in `Mcp/Dtos/`, one record per file. |
+| Q28 | Accepted. Manual hold allowed for `Waiting` and `InProcess`; rejected for `OnHold`, `Completed`, `Scrapped`. |
+| Q29 | Windows only: `scripts/reset-demo.ps1`. No `.sh`. |
+| Q30 | **Rejected.** Tasks run strictly in order, 01 to 08, on `main`. No worktrees, no parallel streams. |
+| Q31 | Accepted. Keep the names; write `Domain.Equipment` / `Domain.Route` where the compiler complains. |
+| Q32 | Yes. Forms post the lot's `RowVersion` in a hidden field and the service uses it as the original value, so R7 can be shown with two browser tabs. |
+| Q33 | Accepted. Seeded SPT-02 `TrackOut` events: user `SPT-02`, source `Equipment` (PLAN.md updated). |
+| Q34 | Accepted. Excursions = Fail and Warning track-outs on the machine, the holds they caused, and completed lots to review; newest first, capped at 50. |
+| Q35 | Accepted. "or changing sequences" removed from R17 (PLAN.md updated). |
+| Q36 | Accepted. Invented names and bodies as proposed. |
+| Q37 | No longer needed (no worktrees). |
+
+Also decided:
+
+- `scripts/sql.ps1` (named-pipe preamble + `sqlcmd`) is added in Task 01 and used for every SQL check.
+- LocalDB's `max server memory` is capped at 768 MB during development.
+- R15 activation is two `SaveChanges` inside one explicit transaction: deactivate, then activate (3.6).
+- Task 09 is not part of this run.
