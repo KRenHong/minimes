@@ -9,7 +9,7 @@ public class MesDbContext(DbContextOptions<MesDbContext> options) : DbContext(op
     private const int LotNumberLength = 10;
     private const int UserNameLength = 50;
     private const int NameLength = 100;
-    private const int CommentLength = 500;
+    private const int CommentLength = ReasonText.MaxLength;
     private const int JsonLength = 2000;
 
     public DbSet<Product> Products => Set<Product>();

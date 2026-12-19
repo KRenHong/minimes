@@ -237,14 +237,38 @@ public class Lot
         return true;
     }
 
+    // R6: runs the chosen decision. Needs what Release needs.
+    public void Decide(
+        DispositionAction action, string reason, Route route,
+        string userName, EventSource source, DateTime utcNow)
+    {
+        switch (action)
+        {
+            case DispositionAction.Release:
+                Release(reason, route, userName, source, utcNow);
+                break;
+
+            case DispositionAction.Rework:
+                Rework(reason, userName, source, utcNow);
+                break;
+
+            case DispositionAction.Scrap:
+                Scrap(reason, userName, source, utcNow);
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(action));
+        }
+    }
+
     // R6: needs CurrentStep, DispositionRequests, and the route with all its steps.
     public void Release(string reason, Route route, string userName, EventSource source, DateTime utcNow)
     {
-        CheckDecision(reason);
+        var cleanReason = CheckDecision(DispositionAction.Release, reason);
 
         // Read before EndHold clears it.
         var wasFail = HoldKind == HoldKind.Fail;
-        EndHold(LotEventType.Release, reason, userName, source, utcNow);
+        EndHold(LotEventType.Release, cleanReason, userName, source, utcNow);
 
         if (wasFail)
         {
@@ -261,19 +285,9 @@ public class Lot
     // R6: needs DispositionRequests.
     public void Rework(string reason, string userName, EventSource source, DateTime utcNow)
     {
-        CheckDecision(reason);
+        var cleanReason = CheckDecision(DispositionAction.Rework, reason);
 
-        if (HoldKind != HoldKind.Fail)
-        {
-            throw new DomainException($"{LotNumber} cannot be reworked. Rework is only for a lot with a failed measurement.");
-        }
-
-        if (ReworkCount > 0)
-        {
-            throw new DomainException($"{LotNumber} was already reworked once. Release or scrap it.");
-        }
-
-        EndHold(LotEventType.Rework, reason, userName, source, utcNow);
+        EndHold(LotEventType.Rework, cleanReason, userName, source, utcNow);
         Status = LotStatus.Waiting;
         ReworkCount++;
     }
@@ -281,25 +295,105 @@ public class Lot
     // R6: needs DispositionRequests.
     public void Scrap(string reason, string userName, EventSource source, DateTime utcNow)
     {
-        CheckDecision(reason);
+        var cleanReason = CheckDecision(DispositionAction.Scrap, reason);
 
-        EndHold(LotEventType.Scrap, reason, userName, source, utcNow);
+        EndHold(LotEventType.Scrap, cleanReason, userName, source, utcNow);
         Status = LotStatus.Scrapped;
         SetCurrentStep(null);
     }
 
-    // R6: only a held lot can be decided, and always with a reason.
-    private void CheckDecision(string reason)
+    // R6: rework is the one decision that is not always possible. The page asks this too, so it
+    // does not offer a choice that would be refused.
+    public bool CanRework()
+    {
+        return Status == LotStatus.OnHold && HoldKind == HoldKind.Fail && ReworkCount == 0;
+    }
+
+    // R10: asks an engineer for a decision. The lot itself does not change. Needs
+    // DispositionRequests. A decision that R6 would refuse cannot be asked for either.
+    public DispositionRequest RequestDisposition(
+        DispositionAction action, string reason,
+        string userName, EventSource source, DateTime utcNow)
+    {
+        var cleanReason = CheckDecision(action, reason);
+
+        if (DispositionRequests.Any(r => r.Status == RequestStatus.Pending))
+        {
+            throw new DomainException($"{LotNumber} already has a request that waits for an engineer.");
+        }
+
+        var request = new DispositionRequest
+        {
+            RequestedAction = action,
+            Reason = cleanReason,
+            RequestedBy = userName,
+            Source = source,
+            Status = RequestStatus.Pending,
+            CreatedAt = utcNow
+        };
+        DispositionRequests.Add(request);
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.DispositionRequested,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = CurrentStepId,
+            Comment = $"Asked to {action.ToString().ToLowerInvariant()}; waiting for an engineer"
+        });
+        return request;
+    }
+
+    // R11: approving runs R6 with the requested action. Needs what Release needs.
+    public void ApproveRequest(
+        DispositionRequest request, Route route,
+        string userName, EventSource source, DateTime utcNow)
+    {
+        var comment = $"Approved AI request #{request.Id}";
+
+        // Both checks come before the first change, so a refused approval changes nothing.
+        request.CheckPending();
+        CheckDecision(request.RequestedAction, comment);
+
+        // Approved first: the decision below rejects every request that is still Pending (R6).
+        request.Approve(userName, utcNow);
+        Decide(request.RequestedAction, comment, route, userName, source, utcNow);
+    }
+
+    // R11: the lot stays on hold. Only the answer is recorded.
+    public void RejectRequest(DispositionRequest request, string userName, EventSource source, DateTime utcNow)
+    {
+        request.Reject(userName, utcNow);
+        Events.Add(new LotEvent
+        {
+            Type = LotEventType.DispositionRejected,
+            Timestamp = utcNow,
+            UserName = userName,
+            Source = source,
+            RouteStepId = CurrentStepId,
+            Comment = $"Request #{request.Id} rejected"
+        });
+    }
+
+    // R6: everything that can make a decision impossible. Returns the reason as it will be stored.
+    private string CheckDecision(DispositionAction action, string reason)
     {
         if (Status != LotStatus.OnHold)
         {
             throw new DomainException($"{LotNumber} is not on hold, so there is nothing to decide.");
         }
 
-        if (string.IsNullOrWhiteSpace(reason))
+        var cleanReason = ReasonText.Clean(reason, "Add a reason for the decision. It is saved in the lot history.");
+
+        if (action == DispositionAction.Rework && !CanRework())
         {
-            throw new DomainException("Add a reason for the decision. It is saved in the lot history.");
+            // It is on hold, so either the hold is not a Fail or the one rework is used up.
+            throw new DomainException(HoldKind == HoldKind.Fail
+                ? $"{LotNumber} was already reworked once. Release or scrap it."
+                : $"{LotNumber} cannot be reworked. Rework is only for a lot with a failed measurement.");
         }
+
+        return cleanReason;
     }
 
     // R6: the part that all three decisions share.
@@ -312,7 +406,7 @@ public class Lot
             UserName = userName,
             Source = source,
             RouteStepId = CurrentStepId,
-            Comment = reason.Trim()
+            Comment = reason
         });
 
         HoldKind = HoldKind.None;
@@ -322,9 +416,7 @@ public class Lot
         // (R11) marks it Approved first, so it is no longer Pending here.
         foreach (var request in DispositionRequests.Where(r => r.Status == RequestStatus.Pending))
         {
-            request.Status = RequestStatus.Rejected;
-            request.DecidedBy = userName;
-            request.DecidedAt = utcNow;
+            request.Reject(userName, utcNow);
         }
     }
 

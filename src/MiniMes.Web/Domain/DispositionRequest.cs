@@ -18,4 +18,31 @@ public class DispositionRequest
     public DateTime? DecidedAt { get; set; }
 
     public Lot Lot { get; set; } = null!;
+
+    // R11: a request is answered once.
+    public void CheckPending()
+    {
+        if (Status != RequestStatus.Pending)
+        {
+            throw new DomainException($"Request #{Id} was already {Status.ToString().ToLowerInvariant()} by {DecidedBy}.");
+        }
+    }
+
+    public void Approve(string userName, DateTime utcNow)
+    {
+        Close(RequestStatus.Approved, userName, utcNow);
+    }
+
+    public void Reject(string userName, DateTime utcNow)
+    {
+        Close(RequestStatus.Rejected, userName, utcNow);
+    }
+
+    private void Close(RequestStatus answer, string userName, DateTime utcNow)
+    {
+        CheckPending();
+        Status = answer;
+        DecidedBy = userName;
+        DecidedAt = utcNow;
+    }
 }

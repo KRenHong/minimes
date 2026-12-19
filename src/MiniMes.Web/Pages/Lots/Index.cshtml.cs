@@ -8,7 +8,7 @@ namespace MiniMes.Web.Pages.Lots;
 
 // Every POST ends with a redirect (Post/Redirect/Get), so reloading the page never repeats it.
 // The message for the user travels to the next page in TempData, and _Layout shows it.
-public class IndexModel(LotService lotService, CurrentUser currentUser) : PageModel
+public class IndexModel(LotService lotService, ReportingService reportingService, CurrentUser currentUser) : PageModel
 {
     private const string TrackInPanel = "in";
     private const string TrackOutPanel = "out";
@@ -18,6 +18,12 @@ public class IndexModel(LotService lotService, CurrentUser currentUser) : PageMo
 
     // "null!": OnGetAsync always fills this in before the page is drawn.
     public Domain.Route Route { get; private set; } = null!;
+
+    // The cards and the three charts at the top.
+    public KpiCounts Kpis { get; private set; } = null!;
+    public List<WipCount> WipByStep { get; private set; } = [];
+    public List<MachineYield> Yields { get; private set; } = [];
+    public List<HourCount> TrackOutsPerHour { get; private set; } = [];
 
     // The lot in the side panel. At most one of these two is set.
     public Lot? TrackInLot { get; private set; }
@@ -29,6 +35,11 @@ public class IndexModel(LotService lotService, CurrentUser currentUser) : PageMo
         Lots = await lotService.GetLotsAsync();
         Machines = await lotService.GetMachinesAsync();
         Route = await lotService.GetRouteAsync();
+
+        Kpis = await reportingService.GetKpiCountsAsync();
+        WipByStep = await reportingService.GetWipByStepAsync();
+        Yields = await reportingService.GetYieldByMachineAsync();
+        TrackOutsPerHour = await reportingService.GetTrackOutsPerHourAsync(DateTime.Now);
 
         // The status is checked too, because an old link may no longer fit the lot.
         var selectedLot = Lots.SingleOrDefault(l => l.LotNumber == lot);

@@ -1,0 +1,73 @@
+@model ControlChart
+@{
+    var version = Model.Version;
+    var points = Model.Points;
+
+    // The drawing is 640 x 250 units. The browser scales it to the width of the card.
+    const int left = 70;
+    const int right = 560;
+    const int top = 16;
+    const int bottom = 214;
+
+    // The scale shows a little more than the spec limits, and stretches for a value outside it.
+    // At least 0.0001 (the smallest step of the column), so the division below is never by zero.
+    var span = Math.Max(version.Usl - version.Lsl, 0.0001m);
+    var highest = Math.Max(version.Usl + span * 0.25m, points.Max(p => p.Measurement) + span * 0.1m);
+    var lowest = Math.Min(version.Lsl - span * 0.25m, points.Min(p => p.Measurement) - span * 0.1m);
+
+    // In SVG, y = 0 is at the top, so a higher value gets a smaller y.
+    decimal Y(decimal value) => Math.Round(top + (highest - value) / (highest - lowest) * (bottom - top), 1);
+    int X(int index) => left + (right - left) * (2 * index + 1) / (2 * points.Count);
+
+    // SVG needs a decimal point. Without DisplayText.Number, German Windows would write "12,5".
+    var yUsl = DisplayText.Number(Y(version.Usl));
+    var yUcl = DisplayText.Number(Y(version.Ucl));
+    var yTarget = DisplayText.Number(Y(version.Target));
+    var yLcl = DisplayText.Number(Y(version.Lcl));
+    var yLsl = DisplayText.Number(Y(version.Lsl));
+    var bandHeight = DisplayText.Number(Y(version.Lcl) - Y(version.Ucl));
+    var line = string.Join(" ", points.Select((p, i) => $"{X(i)},{DisplayText.Number(Y(p.Measurement))}"));
+
+    // With many runs the lot numbers would cover each other. Then only the bad ones get a label.
+    var labelAll = points.Count <= 12;
+
+    var title = $"Control chart of {version.MeasurementName} on {Model.Summary.MachineCode}, {points.Count} runs: "
+        + string.Join(", ", points.Select(p => $"{p.LotNumber} {DisplayText.Number(p.Measurement)} {p.Result}")) + ".";
+}
+
+<svg viewBox="0 0 640 250" role="img" aria-labelledby="control-chart-title" class="chart" id="control-chart">
+    <title id="control-chart-title">@title</title>
+
+    <rect x="@left" y="@yUcl" width="@(right - left)" height="@bandHeight" class="control-band" />
+    <line x1="@left" x2="@right" y1="@yTarget" y2="@yTarget" class="target-line" />
+    <line x1="@left" x2="@right" y1="@yUcl" y2="@yUcl" class="control-line" />
+    <line x1="@left" x2="@right" y1="@yLcl" y2="@yLcl" class="control-line" />
+    <line x1="@left" x2="@right" y1="@yUsl" y2="@yUsl" class="spec-line" />
+    <line x1="@left" x2="@right" y1="@yLsl" y2="@yLsl" class="spec-line" />
+
+    @* Spec limits on the left and control limits on the right, because they can be equal. *@
+    <text x="64" y="@yUsl" dy="4" text-anchor="end" class="spec-label">USL @DisplayText.Number(version.Usl)</text>
+    <text x="64" y="@yLsl" dy="4" text-anchor="end" class="spec-label">LSL @DisplayText.Number(version.Lsl)</text>
+    <text x="566" y="@yUcl" dy="4" class="control-label">UCL @DisplayText.Number(version.Ucl)</text>
+    <text x="566" y="@yTarget" dy="4">Target @DisplayText.Number(version.Target)</text>
+    <text x="566" y="@yLcl" dy="4" class="control-label">LCL @DisplayText.Number(version.Lcl)</text>
+
+    <polyline points="@line" class="run-line" />
+
+    @for (var i = 0; i < points.Count; i++)
+    {
+        var point = points[i];
+        var y = DisplayText.Number(Y(point.Measurement));
+        var isPass = point.Result == MeasurementResult.Pass;
+
+        // The word next to a bad point says the same as its colour.
+        var label = isPass ? point.LotNumber : $"{point.LotNumber} {point.Result}";
+
+        <g>
+            <circle cx="@X(i)" cy="@y" r="6" class="point fill-@point.Result">
+                <title>@label: @DisplayText.Number(point.Measurement) @version.Unit, @DisplayText.Time(point.Timestamp)</title>
+            </circle>
+            <text x="@X(i)" y="@y" dy="20" text-anchor="middle" class="point-label">@(labelAll || !isPass ? label : "")</text>
+        </g>
+    }
+</svg>

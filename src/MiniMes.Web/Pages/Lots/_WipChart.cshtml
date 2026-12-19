@@ -1,0 +1,69 @@
+@model List<WipCount>
+@{
+    const int baseline = 130;
+    const int plotHeight = 118;
+    const int barWidth = 32;
+
+    // At least 3, so that a single lot does not fill the whole height.
+    var max = Math.Max(3, Model.Max(step => step.Total));
+
+    // A grid line for every lot, or about five lines when there are many. Whole-number division
+    // drops the rest, so "+ 4" rounds up.
+    var gridStep = max <= 6 ? 1 : (max + 4) / 5;
+
+    // In SVG, y = 0 is at the top, so more lots means a smaller y.
+    int Y(int lots) => baseline - lots * plotHeight / max;
+    int X(int index) => 30 + 264 * (2 * index + 1) / (2 * Model.Count);
+
+    var title = "Lots at each step. " + string.Join(" ", Model.Select(
+        step => $"Step {step.StepSequence}: {step.Waiting} waiting, {step.InProcess} in process, {step.OnHold} on hold."));
+}
+
+@* The <g> around each <text> is needed: directly inside a C# block, Razor has its own meaning for <text>. *@
+<svg viewBox="0 0 300 170" role="img" aria-labelledby="wip-title" class="chart" id="wip-chart">
+    <title id="wip-title">@title</title>
+
+    @for (var lots = 0; lots <= max; lots += gridStep)
+    {
+        <g>
+            <line x1="30" x2="294" y1="@Y(lots)" y2="@Y(lots)" class="grid-line" />
+            <text x="22" y="@Y(lots)" dy="3" text-anchor="end">@lots</text>
+        </g>
+    }
+
+    @for (var i = 0; i < Model.Count; i++)
+    {
+        var step = Model[i];
+
+        // From the bottom of the bar to the top. The letter says the same as the colour.
+        (LotStatus Status, string Letter, int Lots)[] parts =
+        [
+            (LotStatus.Waiting, "W", step.Waiting),
+            (LotStatus.InProcess, "P", step.InProcess),
+            (LotStatus.OnHold, "H", step.OnHold)
+        ];
+        var lotsBelow = 0;
+
+        <g>
+            @foreach (var part in parts.Where(p => p.Lots > 0))
+            {
+                var partTop = Y(lotsBelow + part.Lots);
+                var height = Y(lotsBelow) - partTop;
+                lotsBelow += part.Lots;
+
+                <g>
+                    <rect x="@(X(i) - barWidth / 2)" y="@partTop" width="@barWidth" height="@height" class="fill-@part.Status" />
+                    <text x="@X(i)" y="@(partTop + height / 2)" dy="4" text-anchor="middle" class="label-on-@part.Status">@(height >= 11 ? $"{part.Letter} {part.Lots}" : "")</text>
+                </g>
+            }
+            <text x="@X(i)" y="@(Y(step.Total) - 4)" text-anchor="middle" class="chart-total">@(step.Total > 0 ? step.Total : "")</text>
+            <text x="@X(i)" y="146" text-anchor="middle">@step.StepSequence</text>
+            <text x="@X(i)" y="160" text-anchor="middle">@step.StepName.Split(' ')[0]</text>
+        </g>
+    }
+</svg>
+<div class="legend">
+    <span><i class="swatch-Waiting"></i>W Waiting</span>
+    <span><i class="swatch-InProcess"></i>P In process</span>
+    <span><i class="swatch-OnHold"></i>H On hold</span>
+</div>

@@ -34,4 +34,24 @@ public class Equipment
             Comment = comment
         });
     }
+
+    // R12: an engineer checked the machine, so it may run lots again.
+    public void Clear(string comment, string userName, DateTime utcNow)
+    {
+        if (!NeedsCheck)
+        {
+            throw new DomainException($"{Code} is not blocked, so there is nothing to clear.");
+        }
+
+        var cleanComment = ReasonText.Clean(comment, "Add a comment about the check. It is saved in the machine's history.");
+
+        NeedsCheck = false;
+        Events.Add(new EquipmentEvent
+        {
+            Type = EquipmentEventType.Cleared,
+            Timestamp = utcNow,
+            UserName = userName,
+            Comment = cleanComment
+        });
+    }
 }

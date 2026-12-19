@@ -1,0 +1,46 @@
+@* The page shows this chart only when there is at least one hour. *@
+@model List<HourCount>
+@{
+    const int baseline = 130;
+    const int plotHeight = 118;
+
+    // The same scale rules as in the WIP chart.
+    var max = Math.Max(3, Model.Max(hour => hour.Count));
+    var gridStep = max <= 6 ? 1 : (max + 4) / 5;
+
+    int Y(int count) => baseline - count * plotHeight / max;
+    int X(int index) => 30 + 264 * (2 * index + 1) / (2 * Model.Count);
+
+    // 60% of the space for one hour, but never wider than 32.
+    var barWidth = Math.Min(32, 264 * 6 / (10 * Model.Count));
+
+    // Late in the day there is no room for every hour, so then only every 2nd or 3rd is written.
+    var labelEvery = (Model.Count + 7) / 8;
+
+    var title = "Track-outs per hour. " + string.Join(", ", Model.Select(hour => $"{hour.Hour:00}:00 {hour.Count}")) + ".";
+}
+
+<svg viewBox="0 0 300 170" role="img" aria-labelledby="hour-title" class="chart" id="hour-chart">
+    <title id="hour-title">@title</title>
+
+    @for (var count = 0; count <= max; count += gridStep)
+    {
+        <g>
+            <line x1="30" x2="294" y1="@Y(count)" y2="@Y(count)" class="grid-line" />
+            <text x="22" y="@Y(count)" dy="3" text-anchor="end">@count</text>
+        </g>
+    }
+
+    @for (var i = 0; i < Model.Count; i++)
+    {
+        var hour = Model[i];
+        var isCurrent = i == Model.Count - 1;
+
+        <g>
+            <rect x="@(X(i) - barWidth / 2)" y="@Y(hour.Count)" width="@barWidth" height="@(baseline - Y(hour.Count))" class="@(isCurrent ? "fill-current-hour" : "fill-hour")" />
+            <text x="@X(i)" y="@(Y(hour.Count) - 4)" text-anchor="middle" class="chart-total">@(hour.Count > 0 ? hour.Count : "")</text>
+            <text x="@X(i)" y="146" text-anchor="middle">@(i % labelEvery == 0 ? $"{hour.Hour:00}:00" : "")</text>
+        </g>
+    }
+</svg>
+<div class="text-secondary small">The last bar is the current hour. It is lighter because the hour is still running.</div>

@@ -1,0 +1,58 @@
+@model List<MachineYield>
+@{
+    // One bar per machine. A machine that ran several steps has several rows, so add them up.
+    var machines = Model
+        .GroupBy(row => row.MachineCode)
+        .Select(g => (Code: g.Key, Pass: g.Sum(r => r.Pass), Warning: g.Sum(r => r.Warning), Fail: g.Sum(r => r.Fail)))
+        .ToList();
+
+    const int left = 62;
+    const int plotWidth = 140;
+    const int rowHeight = 28;
+
+    // At least 1, so a database without runs does not divide by zero.
+    var max = Math.Max(1, machines.Max(m => m.Pass + m.Warning + m.Fail));
+
+    int X(int runs) => left + runs * plotWidth / max;
+
+    var title = "Track-out results by machine. " + string.Join(" ", machines.Select(
+        m => $"{m.Code}: {m.Pass} pass, {m.Warning} warning, {m.Fail} fail."));
+}
+
+<svg viewBox="0 0 300 @(machines.Count * rowHeight + 2)" role="img" aria-labelledby="results-title" class="chart" id="results-chart">
+    <title id="results-title">@title</title>
+
+    @for (var i = 0; i < machines.Count; i++)
+    {
+        var machine = machines[i];
+        var y = 6 + i * rowHeight;
+
+        (MeasurementResult Result, string Letter, int Runs)[] parts =
+        [
+            (MeasurementResult.Pass, "P", machine.Pass),
+            (MeasurementResult.Warning, "W", machine.Warning),
+            (MeasurementResult.Fail, "F", machine.Fail)
+        ];
+        var runsBefore = 0;
+
+        // The same numbers as text, so the chart can be read without its colours.
+        var counts = string.Join(" · ", parts.Where(p => p.Runs > 0).Select(p => $"{p.Letter} {p.Runs}"));
+
+        <g>
+            <text x="56" y="@y" dy="12" text-anchor="end" class="chart-code">@machine.Code</text>
+            <rect x="@left" y="@y" width="@plotWidth" height="16" class="bar-background" />
+            @foreach (var part in parts.Where(p => p.Runs > 0))
+            {
+                var start = X(runsBefore);
+                runsBefore += part.Runs;
+                <rect x="@start" y="@y" width="@(X(runsBefore) - start)" height="16" class="fill-@part.Result" />
+            }
+            <text x="@(left + plotWidth + 6)" y="@y" dy="12" class="chart-total">@(counts == "" ? "0" : counts)</text>
+        </g>
+    }
+</svg>
+<div class="legend">
+    <span><i class="swatch-Pass"></i>P Pass</span>
+    <span><i class="swatch-Warning"></i>W Warning</span>
+    <span><i class="swatch-Fail"></i>F Fail</span>
+</div>

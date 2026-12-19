@@ -1,9 +1,88 @@
 @page "{lotNumber?}"
+@model IndexModel
 @{
     ViewData["Title"] = "Lot history";
     ViewData["Subtitle"] = "Everything that happened to a lot, in order.";
+
+    var lot = Model.History?.Lot;
 }
 
-<div class="card">
-    <div class="card-body text-secondary">This page is built in Task 04.</div>
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row align-items-end g-4">
+            <div class="col-auto">
+                @* GET, because choosing a lot changes nothing. *@
+                <form method="get" action="~/History" id="pick-lot" class="d-flex align-items-end gap-2">
+                    <div>
+                        <label for="lot-number" class="form-label">Lot</label>
+                        <select id="lot-number" name="lotNumber" class="form-select">
+                            @foreach (var option in Model.Lots)
+                            {
+                                <option value="@option.LotNumber" selected="@(option.LotNumber == Model.LotNumber)">@option.LotNumber · @DisplayText.Status(option.Status)</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="submit" class="btn">Show</button>
+                </form>
+            </div>
+
+            @if (lot is not null)
+            {
+                <div class="col-auto"><div class="text-secondary">Status</div><span class="chip chip-@lot.Status">@DisplayText.Status(lot.Status)</span></div>
+                <div class="col-auto"><div class="text-secondary">Current step</div>@(lot.CurrentStep is null ? "—" : $"{lot.CurrentStep.Sequence} · {lot.CurrentStep.ShortName}")</div>
+                <div class="col-auto"><div class="text-secondary">Wafers</div>@lot.WaferCount</div>
+                <div class="col-auto"><div class="text-secondary">Events</div>@lot.Events.Count</div>
+            }
+        </div>
+    </div>
 </div>
+
+@if (lot is null)
+{
+    <div class="card"><div class="card-body text-secondary">There is no lot @Model.LotNumber.</div></div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Traceability record · <span class="font-monospace">@lot.LotNumber</span></h2>
+                <div class="text-secondary">Append-only. Each row keeps the recipe version and spec limits that applied at the time. Times are local.</div>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table" id="events">
+                <thead>
+                    <tr><th>Time</th><th>Event</th><th>Step</th><th>Machine</th><th>Recipe</th><th>Value</th><th>Spec</th><th>Result</th><th>User</th><th>Source</th><th>Comment</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var lotEvent in lot.Events)
+                    {
+                        <tr class="@(lotEvent.Type == LotEventType.Hold ? "row-hold" : null)">
+                            <td class="font-monospace text-nowrap">@DisplayText.Time(lotEvent.Timestamp)</td>
+                            <td class="fw-medium text-nowrap">@DisplayText.EventType(lotEvent.Type)</td>
+                            <td>@(lotEvent.RouteStep is null ? "—" : $"{lotEvent.RouteStep.Sequence} · {lotEvent.RouteStep.ShortName}")</td>
+                            <td class="font-monospace text-nowrap">@(lotEvent.Equipment?.Code ?? "—")</td>
+                            <td class="text-nowrap">@(lotEvent.RecipeName is null ? "—" : $"{lotEvent.RecipeName} v{lotEvent.RecipeVersion}")</td>
+                            @if (lotEvent is { Measurement: decimal value, LslAtTime: decimal lsl, UslAtTime: decimal usl })
+                            {
+                                <td class="text-nowrap">@DisplayText.Number(value) @Model.Unit(lotEvent)</td>
+                                <td class="text-nowrap text-secondary">@DisplayText.Number(lsl)–@DisplayText.Number(usl)</td>
+                                <td><span class="chip chip-@lotEvent.Result">@lotEvent.Result</span></td>
+                            }
+                            else
+                            {
+                                <td>—</td>
+                                <td>—</td>
+                                <td>—</td>
+                            }
+                            <td class="font-monospace text-nowrap">@lotEvent.UserName</td>
+                            <td><span class="chip chip-source-@lotEvent.Source">@lotEvent.Source</span></td>
+                            <td class="comment">@lotEvent.Comment</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

@@ -13,6 +13,7 @@ builder.Services.AddDbContext<MesDbContext>(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<LotService>();
+builder.Services.AddScoped<ReportingService>();
 
 var app = builder.Build();
 

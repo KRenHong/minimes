@@ -1,9 +1,151 @@
 @page
+@model IndexModel
 @{
     ViewData["Title"] = "Holds";
     ViewData["Subtitle"] = "Lots stopped by the system. An engineer decides what happens next.";
+
+    var lotsWithRequest = Model.HeldLots.Where(l => l.DispositionRequests.Count > 0).ToList();
 }
 
-<div class="card">
-    <div class="card-body text-secondary">This page is built in Task 04.</div>
+<div class="row row-cards">
+    <div class="col-xl-7">
+        @if (Model.HeldLots.Count == 0)
+        {
+            <div class="card mb-3">
+                <div class="card-body text-secondary">
+                    No lots are on hold. On the Lots page, track out a lot at step 20 with 1030 to trigger one.
+                </div>
+            </div>
+        }
+
+        @foreach (var lot in Model.HeldLots)
+        {
+            <div class="card mb-3 @(lot == Model.SelectedLot ? "border-primary" : null)" id="@lot.LotNumber">
+                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                    <div>
+                        <span class="font-monospace fw-bold">@lot.LotNumber</span>
+                        <span class="chip chip-hold-@lot.HoldKind mx-2">@DisplayText.HoldKind(lot.HoldKind)</span>
+                        <span class="text-secondary">at @lot.CurrentStep!.Sequence · @lot.CurrentStep.ShortName</span>
+                        <div class="mt-1">@lot.HoldReason</div>
+                    </div>
+                    <a class="btn" asp-page="/Holds/Index" asp-route-lot="@lot.LotNumber">Decide</a>
+                </div>
+            </div>
+        }
+
+        <div class="card" id="requests">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Requests from the AI assistant (MCP)</h2>
+                    <div class="text-secondary">The AI can only ask. An engineer approves or rejects.</div>
+                </div>
+                @if (Model.CanSimulateAiRequest)
+                {
+                    <div class="card-actions">
+                        <form method="post" asp-page-handler="SimulateAiRequest" id="simulate">
+                            <button type="submit" class="btn btn-sm">Simulate AI request</button>
+                        </form>
+                    </div>
+                }
+            </div>
+
+            @if (lotsWithRequest.Count == 0)
+            {
+                <div class="card-body text-secondary">No pending requests.</div>
+            }
+
+            @foreach (var lot in lotsWithRequest)
+            {
+                // A lot has at most one pending request (R10), and only pending ones are loaded.
+                var request = lot.DispositionRequests.Single();
+
+                <div class="card-body d-flex justify-content-between align-items-center gap-3" id="request-@request.Id">
+                    <div>
+                        <span class="chip chip-source-@request.Source">@request.Source</span>
+                        <span class="font-monospace">@DisplayText.Time(request.CreatedAt)</span>
+                        · #@request.Id · @request.RequestedAction <span class="font-monospace">@lot.LotNumber</span>
+                        <div class="text-secondary">@request.RequestedBy: @request.Reason</div>
+                    </div>
+                    <form method="post" class="btn-list flex-nowrap">
+                        <input type="hidden" name="requestId" value="@request.Id" />
+                        @* R7: which version of the lot this form was drawn from. *@
+                        <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(lot.RowVersion)" />
+                        <button type="submit" asp-page-handler="Approve" class="btn btn-sm btn-primary">Approve</button>
+                        <button type="submit" asp-page-handler="Reject" class="btn btn-sm">Reject</button>
+                    </form>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="col-xl-5">
+        <div class="card" id="panel">
+            <div class="card-body">
+                @if (Model.SelectedLot is { CurrentStep: not null } selected)
+                {
+                    var step = selected.CurrentStep.Sequence;
+                    var nextStep = Model.Route.GetNextStep(selected.CurrentStep);
+
+                    // R6: what a release means depends on why the lot is on hold.
+                    var releaseHint = $"The lot is fine. It continues at step {step}.";
+                    if (selected.HoldKind == HoldKind.Fail)
+                    {
+                        releaseHint = nextStep is null
+                            ? "Accept the lot as it is. It moves on to completion."
+                            : $"Accept the lot as it is. It moves on to step {nextStep.Sequence}.";
+                    }
+
+                    var choices = new List<(DispositionAction Action, string Hint)> { (DispositionAction.Release, releaseHint) };
+                    if (selected.CanRework())
+                    {
+                        choices.Add((DispositionAction.Rework, $"Redo step {step} once. This is the only approved way to repeat a step."));
+                    }
+                    choices.Add((DispositionAction.Scrap, "Remove the lot from production. It cannot be undone."));
+
+                    <h2 class="card-title mb-1">Decide <span class="font-monospace">@selected.LotNumber</span></h2>
+                    <p class="text-secondary">@selected.HoldReason</p>
+
+                    <form method="post" asp-page-handler="Decide" id="decide">
+                        <input type="hidden" name="lotNumber" value="@selected.LotNumber" />
+                        @* R7: which version of the lot this form was drawn from. *@
+                        <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(selected.RowVersion)" />
+
+                        <fieldset class="mb-3">
+                            <legend class="form-label">Decision</legend>
+                            @foreach (var choice in choices)
+                            {
+                                <label class="form-check">
+                                    <input type="radio" name="decision" value="@choice.Action" class="form-check-input" checked="@(choice.Action == DispositionAction.Release)" />
+                                    <span class="form-check-label">@choice.Action</span>
+                                    <span class="form-check-description">@choice.Hint</span>
+                                </label>
+                            }
+                        </fieldset>
+
+                        <label for="reason" class="form-label">Reason (saved in the history)</label>
+                        <textarea id="reason" name="reason" rows="3" maxlength="@ReasonText.MaxLength" required class="form-control mb-3"
+                                  placeholder="e.g. SPT-02 target drifted; tool recalibrated"></textarea>
+
+                        <div class="btn-list">
+                            <button type="submit" class="btn btn-primary">Confirm decision</button>
+                            <a class="btn" asp-page="/Holds/Index">Cancel</a>
+                        </div>
+                    </form>
+
+                    @if (!Model.IsEngineer)
+                    {
+                        @* R9: only a hint. The service refuses an operator who confirms anyway. *@
+                        <p class="operator-hint mt-3 mb-0">You are signed in as an operator. Switch to Engineer at the top right to confirm.</p>
+                    }
+                }
+                else
+                {
+                    <h2 class="card-title">Hold decision</h2>
+                    <p class="text-secondary mb-0">
+                        Choose Decide on a held lot. Only an engineer can release, rework or scrap it, and every decision needs a reason.
+                    </p>
+                }
+            </div>
+        </div>
+    </div>
 </div>

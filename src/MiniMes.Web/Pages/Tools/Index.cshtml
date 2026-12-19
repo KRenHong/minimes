@@ -1,9 +1,138 @@
 @page
+@model IndexModel
 @{
     ViewData["Title"] = "Tools & SPC";
     ViewData["Subtitle"] = "How each machine is performing, from the recorded measurements.";
 }
 
-<div class="card">
-    <div class="card-body text-secondary">This page is built in Task 04.</div>
+@foreach (var blocked in Model.BlockedMachines)
+{
+    <div class="notice notice-blocked" id="blocked-@blocked.Code">
+        <div>
+            @* R5: a failed measurement is the only reason for now. Task 06 adds the alarm (R14). *@
+            <strong class="font-monospace">@blocked.Code</strong> is blocked after an out-of-spec result.
+            <div>@blocked.Reason</div>
+            @if (blocked.LotsToReview.Count == 0)
+            {
+                <div>No completed lots need a review.</div>
+            }
+            else
+            {
+                <div>
+                    Completed lots that also ran on it need a review:
+                    @foreach (var lotNumber in blocked.LotsToReview)
+                    {
+                        <a class="font-monospace me-1" asp-page="/History/Index" asp-route-lotNumber="@lotNumber">@lotNumber</a>
+                    }
+                </div>
+            }
+        </div>
+
+        <form method="post" asp-page-handler="Clear" class="notice-form">
+            <input type="hidden" name="machineCode" value="@blocked.Code" />
+            <label for="comment-@blocked.Code" class="form-label">What was checked? (saved in the machine's history)</label>
+            <div class="d-flex gap-2">
+                <input id="comment-@blocked.Code" name="comment" type="text" maxlength="@ReasonText.MaxLength" required autocomplete="off" class="form-control" />
+                <button type="submit" class="btn flex-shrink-0">Mark tool checked</button>
+            </div>
+            @if (!Model.IsEngineer)
+            {
+                @* R9: only a hint. The service refuses an operator who tries anyway. *@
+                <div class="mt-2">You are signed in as an operator. Switch to Engineer at the top right to clear it.</div>
+            }
+        </form>
+    </div>
+}
+
+@foreach (var warning in Model.Warnings)
+{
+    <div class="notice notice-warning">
+        <div>
+            <span class="font-monospace">@DisplayText.Time(warning.Timestamp)</span>
+            Control-limit warning: @warning.MachineCode gave @warning.MeasurementName @DisplayText.Number(warning.Measurement) @warning.Unit
+            on @warning.LotNumber, inside spec but outside control limits @DisplayText.Number(warning.Lcl)–@DisplayText.Number(warning.Ucl). Check it for drift.
+        </div>
+    </div>
+}
+
+<div class="row row-cards">
+    <div class="col-xl-6">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Yield by machine</h2>
+                    <div class="text-secondary">From every track-out in the history. Choose a machine to chart it. Yield is the share of runs inside spec.</div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-vcenter card-table" id="yield">
+                    <thead>
+                        <tr><th>Machine</th><th>Step</th><th>Runs</th><th>Pass</th><th>Warn</th><th>Fail</th><th>Yield</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Yields)
+                        {
+                            var isBlocked = Model.BlockedMachines.Any(b => b.Code == row.MachineCode);
+                            <tr class="@(row.MachineCode == Model.SelectedMachine ? "table-active" : null)">
+                                <td><a class="btn btn-sm font-monospace text-nowrap" asp-page="/Tools/Index" asp-route-machine="@row.MachineCode" asp-route-step="@row.StepSequence">@row.MachineCode</a></td>
+                                <td>@row.StepSequence · @row.StepName</td>
+                                <td>@row.Runs</td>
+                                <td>@row.Pass</td>
+                                <td>@row.Warning</td>
+                                <td>@row.Fail</td>
+                                <td>@(row.YieldPercent is decimal percent ? $"{DisplayText.Number(Math.Round(percent, 1))}%" : "—")</td>
+                                <td><span class="chip @(isBlocked ? "chip-OnHold" : "chip-Completed")">@(isBlocked ? "Check required" : "Ready")</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-6">
+        <div class="card" id="spc">
+            <div class="card-body">
+                <h2 class="card-title mb-1">Control chart · <span class="font-monospace">@Model.SelectedMachine</span></h2>
+
+                @if (Model.Chart is null)
+                {
+                    <p class="text-secondary mb-0">@(Model.SelectedStep is null ? "No track-outs on this machine yet." : "No track-outs at this step yet.")</p>
+                }
+                else
+                {
+                    var summary = Model.Chart.Summary;
+
+                    <div class="text-secondary">
+                        @Model.Chart.Version.MeasurementName (@Model.Chart.Version.Unit) at step @summary.StepSequence with @summary.RecipeName v@(summary.RecipeVersion)
+                    </div>
+
+                    // Each recipe version has its own limits, so each has its own chart.
+                    if (Model.Summaries.Count > 1)
+                    {
+                        <div class="btn-list mt-2" id="versions">
+                            @foreach (var option in Model.Summaries)
+                            {
+                                <a class="btn btn-sm @(option == summary ? "btn-primary" : null)" asp-page="/Tools/Index"
+                                   asp-route-machine="@option.MachineCode" asp-route-step="@option.StepSequence" asp-route-version="@option.RecipeVersion">Step @option.StepSequence · @option.RecipeName v@(option.RecipeVersion)</a>
+                            }
+                        </div>
+                    }
+
+                    <partial name="_ControlChart" model="Model.Chart" />
+
+                    <div class="row g-2 mt-2">
+                        <div class="col-3"><div class="fact"><div>Runs</div><strong id="spc-runs">@summary.Runs</strong></div></div>
+                        <div class="col-3"><div class="fact"><div>Mean</div><strong id="spc-mean">@DisplayText.Number(summary.Mean)</strong></div></div>
+                        <div class="col-3"><div class="fact"><div>Std dev</div><strong id="spc-std-dev">@(summary.StandardDeviation is decimal deviation ? DisplayText.Number(deviation) : "—")</strong></div></div>
+                        <div class="col-3"><div class="fact"><div>Cpk</div><strong id="spc-cpk">@(summary.Cpk is decimal cpk ? DisplayText.Cpk(cpk) : "—")</strong></div></div>
+                    </div>
+                    <p class="text-secondary mt-2 mb-0">
+                        Red dashed: spec limits (hold). Amber dotted: control limits (warning). Green band: inside control.
+                        Cpk of 1.33 or more is a common target. It needs at least 2 runs, and they may not all be equal.
+                    </p>
+                }
+            </div>
+        </div>
+    </div>
 </div>

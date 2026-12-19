@@ -32,3 +32,86 @@
 
 .fact-spec { background: #fde8e7; color: #8f1f14; }
 .fact-control { background: #fff4e0; color: #7a4300; }
+
+/* Why a lot is on hold. The name after "chip-hold-" is the name of the enum member. */
+.chip-hold-Fail { background: #fde8e7; color: #b42318; }
+.chip-hold-Containment,
+.chip-hold-EquipmentAlarm { background: #fff4e0; color: #7a4300; }
+.chip-hold-Manual { background: #e2e8f0; color: #3d4756; }
+
+/* Which way an event came in. */
+.chip-source-Web,
+.chip-source-System { background: #e2e8f0; color: #3d4756; }
+.chip-source-Mcp { background: #efe9ff; color: #5b21b6; }
+.chip-source-Equipment { background: #d5f2ef; color: #115e59; }
+
+/* History table: a hold stands out, and a long comment wraps instead of widening the page. */
+.row-hold > td { background: #fff7f6; }
+.comment { min-width: 14rem; white-space: pre-line; overflow-wrap: anywhere; }
+
+.operator-hint { color: #7a4300; }
+
+/* Blocked machines and control-limit warnings on the Tools page. */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid;
+  border-radius: 8px;
+}
+
+.notice-blocked { background: #fde8e7; border-color: #f5b5af; color: #8f1f14; }
+.notice-warning { background: #fff4e0; border-color: #f3cf8f; color: #7a4300; }
+.notice-form { flex: 0 1 28rem; }
+
+/* The numbers at the top of the Lots page. */
+.kpi { font-size: 1.75rem; font-weight: 600; line-height: 1.3; }
+.kpi-hold { color: #b42318; }
+.kpi-completed { color: #17683a; }
+.kpi-check { color: #8a4b00; }
+
+/* Charts. In SVG, "fill" is the background colour of a shape and "stroke" its line colour. */
+.chart { display: block; width: 100%; height: auto; margin-top: 0.5rem; }
+.chart text { font-size: 10px; fill: #3d4756; }
+.chart .chart-total { font-size: 11px; font-weight: 600; fill: #1f2937; }
+.chart .chart-code { font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
+
+.fill-Waiting { fill: #94a3b8; }
+.fill-InProcess { fill: #1d4ed8; }
+.fill-OnHold { fill: #b42318; }
+.fill-Pass { fill: #1d4ed8; }
+.fill-Warning { fill: #e8922a; }
+.fill-Fail { fill: #8f1f14; }
+.fill-hour { fill: #1d4ed8; }
+.fill-current-hour { fill: #93b4f5; }
+.bar-background { fill: #f4f6f9; }
+
+.chart .label-on-Waiting { fill: #1f2937; }
+.chart .label-on-InProcess,
+.chart .label-on-OnHold { fill: #ffffff; }
+
+.grid-line { stroke: #e3e8ef; }
+.control-band { fill: #f0fdf4; }
+.target-line { stroke: #94a3b8; }
+.spec-line { stroke: #d92d20; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.control-line { stroke: #d97706; stroke-width: 1.2; stroke-dasharray: 2 3; }
+.chart .spec-label { fill: #b42318; }
+.chart .control-label { fill: #8a4b00; }
+.run-line { fill: none; stroke: #64748b; stroke-width: 1.2; }
+.point { stroke: #ffffff; stroke-width: 1.5; }
+
+/* A white edge behind the letters, so a line that crosses a label does not hide it. */
+.point-label { stroke: #ffffff; stroke-width: 3px; paint-order: stroke; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.9rem; margin-top: 0.4rem; font-size: 0.75rem; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 0.35rem; border-radius: 2px; }
+.swatch-Waiting { background: #94a3b8; }
+.swatch-InProcess,
+.swatch-Pass { background: #1d4ed8; }
+.swatch-OnHold { background: #b42318; }
+.swatch-Warning { background: #e8922a; }
+.swatch-Fail { background: #8f1f14; }
