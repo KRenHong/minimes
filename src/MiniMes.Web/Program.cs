@@ -1,9 +1,24 @@
+using Microsoft.EntityFrameworkCore;
+using MiniMes.Web.Data;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
+builder.Services.AddDbContext<MesDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("Mes")));
 
 var app = builder.Build();
+
+// Bring the database up to date, then add the demo data if it is empty. This must stay after
+// Build(): "dotnet ef" runs this file only up to Build(), so it never migrates or seeds by accident.
+// MesDbContext is scoped (one per request) and there is no request yet, so make a scope by hand.
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<MesDbContext>();
+    await db.Database.MigrateAsync();
+    await SeedData.SeedAsync(db, SeedData.SeedDateFor(DateTime.Now));
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
