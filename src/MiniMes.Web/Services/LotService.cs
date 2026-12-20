@@ -236,6 +236,21 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
         return request;
     }
 
+    // R10, Q28: a manual hold, the one change besides a request that the AI assistant may make. An
+    // engineer may do everything (R9), so an engineer may too. No rowVersion parameter: like a request,
+    // it does not come from a page that shows the lot. R7 still applies: the lot's RowVersion is
+    // compared on save, so a change by someone else in between gives the R7 message.
+    public async Task<ManualHoldOutcome> HoldLotAsync(string lotNumber, string reason, Actor actor)
+    {
+        CheckRole(actor, "put a lot on hold", UserRole.Assistant, UserRole.Engineer);
+
+        var lot = await LoadLotAsync(lotNumber, rowVersion: null);
+        var machine = lot.HoldManually(reason, actor.UserName, actor.Source, DateTime.UtcNow);
+
+        await SaveAsync();
+        return new ManualHoldOutcome(lot, machine?.Code);
+    }
+
     // R11: approving does what the request asks for.
     public async Task<DispositionOutcome> ApproveRequestAsync(int requestId, byte[] rowVersion, Actor actor)
     {

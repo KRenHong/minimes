@@ -173,6 +173,32 @@ public class MasterDataService(MesDbContext db)
         return changes;
     }
 
+    // Read methods have no role check: everyone may look (R9), including the AI assistant (R10).
+
+    // One step with its recipe, every version of it, and the machines qualified for it. Null when
+    // there is no such step.
+    public async Task<RouteStep?> GetStepAsync(int stepSequence)
+    {
+        return await db.RouteSteps
+            .AsNoTracking()
+            .Include(s => s.Recipe.Versions)
+            .Include(s => s.Qualifications).ThenInclude(q => q.Equipment)
+            .SingleOrDefaultAsync(s => s.Sequence == stepSequence);
+    }
+
+    // The route of a product: its steps, their recipes with every version, and the qualification.
+    // Null when there is no such product. AsSplitQuery: one query per list, as in LotService.GetRouteAsync.
+    public async Task<Domain.Route?> GetRouteAsync(string productCode)
+    {
+        return await db.Routes
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(r => r.Product)
+            .Include(r => r.Steps).ThenInclude(s => s.Recipe.Versions)
+            .Include(r => r.Steps).ThenInclude(s => s.Qualifications).ThenInclude(q => q.Equipment)
+            .SingleOrDefaultAsync(r => r.Product.Code == productCode);
+    }
+
     private static bool IsDuplicateKey(DbUpdateException exception)
     {
         return exception.InnerException is SqlException { Number: DuplicateIndexKeyError or DuplicatePrimaryKeyError };

@@ -30,6 +30,16 @@ builder.Services.AddSingleton<SimulatorState>();
 builder.Services.AddHostedService<EquipmentSimulator>();
 builder.Services.AddHostedService<EquipmentMessageHandler>();
 
+// Task 07, MCP (PLAN.md section 10): the AI assistant's tools, resource and prompt, found by their
+// attributes ([McpServerToolType] etc.) in this project. The HTTP transport is the "Streamable HTTP"
+// one: the AI client POSTs JSON-RPC messages to /mcp. It is stateless by default in SDK 2.5.0: each
+// request stands alone, with no session to remember.
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly()
+    .WithResourcesFromAssembly()
+    .WithPromptsFromAssembly();
+
 var app = builder.Build();
 
 // Bring the database up to date, then add the demo data if it is empty. This must stay after
@@ -60,6 +70,9 @@ app.UseAuthorization();
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
+
+// Task 07: the MCP endpoint, e.g. http://localhost:5080/mcp.
+app.MapMcp("/mcp");
 
 app.Run();
 

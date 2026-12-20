@@ -2,7 +2,7 @@
 @model IndexModel
 @{
     ViewData["Title"] = "Holds";
-    ViewData["Subtitle"] = "Lots stopped by the system. An engineer decides what happens next.";
+    ViewData["Subtitle"] = "Lots on hold. An engineer decides what happens next.";
 
     var lotsWithRequest = Model.HeldLots.Where(l => l.DispositionRequests.Count > 0).ToList();
 }
@@ -39,14 +39,6 @@
                     <h2 class="card-title">Requests from the AI assistant (MCP)</h2>
                     <div class="text-secondary">The AI can only ask. An engineer approves or rejects.</div>
                 </div>
-                @if (Model.CanSimulateAiRequest)
-                {
-                    <div class="card-actions">
-                        <form method="post" asp-page-handler="SimulateAiRequest" id="simulate">
-                            <button type="submit" class="btn btn-sm">Simulate AI request</button>
-                        </form>
-                    </div>
-                }
             </div>
 
             @if (lotsWithRequest.Count == 0)

@@ -144,6 +144,62 @@ public class ReportingService(MesDbContext db)
             .ToListAsync();
     }
 
+    // Q34: the excursions of one machine, newest first, at most count of each kind. The caller has
+    // already found the machine, so the queries filter on its Id.
+    public async Task<ToolExcursions> GetToolExcursionsAsync(Domain.Equipment machine, int count)
+    {
+        var trackOuts = await db.LotEvents
+            .AsNoTracking()
+            .Include(e => e.Lot)
+            .Include(e => e.RouteStep)
+            .Where(e => e.Type == LotEventType.TrackOut
+                && e.EquipmentId == machine.Id
+                && (e.Result == MeasurementResult.Fail || e.Result == MeasurementResult.Warning))
+            .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
+            .Take(count)
+            .ToListAsync();
+
+        // R5, R7: a Fail, the hold of its lot and the containment holds are saved together, with the
+        // same time, and the MES writes those holds itself (user "system", source System). So "caused
+        // by a Fail on this machine" means: a Hold by the system about this machine at the time of a
+        // Fail track-out on it. A manual hold (R10, by the AI or an engineer) is never one, even at the
+        // same instant. An alarm hold (R14) is also by the system, but it comes from its own message
+        // with its own time.
+        var holds = await db.LotEvents
+            .AsNoTracking()
+            .Include(e => e.Lot)
+            .Where(e => e.Type == LotEventType.Hold
+                && e.EquipmentId == machine.Id
+                && e.UserName == Lot.SystemUser
+                && e.Source == EventSource.System
+                && db.LotEvents.Any(fail => fail.Type == LotEventType.TrackOut
+                    && fail.Result == MeasurementResult.Fail
+                    && fail.EquipmentId == e.EquipmentId
+                    && fail.Timestamp == e.Timestamp))
+            .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
+            .Take(count)
+            .ToListAsync();
+
+        // R5: the completed lots that ran on the machine, the same lots as on Tools & SPC, and only
+        // while a failed measurement keeps it blocked (as there). Newest first means: the lot that
+        // completed last comes first. Tools & SPC lists the same lots by lot number.
+        var blocked = (await GetBlockedMachinesAsync()).SingleOrDefault(b => b.Code == machine.Code);
+        List<string> lotsToReview = [];
+        if (blocked is { HasFail: true })
+        {
+            lotsToReview = await db.Lots
+                .Where(l => l.Status == LotStatus.Completed
+                    && l.Events.Any(e => e.Type == LotEventType.TrackOut && e.EquipmentId == machine.Id))
+                .OrderByDescending(l => l.Events.Where(e => e.Type == LotEventType.Completed).Max(e => (DateTime?)e.Timestamp))
+                .ThenByDescending(l => l.LotNumber)
+                .Take(count)
+                .Select(l => l.LotNumber)
+                .ToListAsync();
+        }
+
+        return new ToolExcursions(trackOuts, holds, lotsToReview);
+    }
+
     public async Task<ControlChart> GetControlChartAsync(SpcSummary summary)
     {
         // R15: a version is never edited, so its limits are still the ones copied to the events.

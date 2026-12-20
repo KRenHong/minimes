@@ -1,7 +1,7 @@
 namespace MiniMes.Web.Domain;
 
-// R6, R11, R12: the text a person gives with a decision. It is checked here, so every caller gets
-// the same message: the web pages now, the AI assistant later.
+// R6, R10, R11, R12: the text a person gives with a decision, a request or a manual hold. It is
+// checked here, so every caller gets the same message: the web pages and the AI assistant (MCP).
 public static class ReasonText
 {
     // Also the length of the database columns. A longer text would fail as a database error.

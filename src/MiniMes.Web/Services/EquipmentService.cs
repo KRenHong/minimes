@@ -55,6 +55,48 @@ public class EquipmentService(MesDbContext db, SimulatorState simulatorState)
             .ToListAsync();
     }
 
+    // One machine with the steps it is qualified for. Null when there is no such machine.
+    public async Task<Domain.Equipment?> GetMachineAsync(string machineCode)
+    {
+        return await db.Equipment
+            .AsNoTracking()
+            .Include(e => e.Qualifications).ThenInclude(q => q.RouteStep)
+            .SingleOrDefaultAsync(e => e.Code == machineCode);
+    }
+
+    // The log of one machine, newest first.
+    public async Task<List<EquipmentMessage>> GetMessagesAsync(string machineCode, int count)
+    {
+        return await db.EquipmentMessages
+            .AsNoTracking()
+            .Include(m => m.Lot)
+            .Where(m => m.Equipment.Code == machineCode)
+            .OrderByDescending(m => m.Id)
+            .Take(count)
+            .ToListAsync();
+    }
+
+    // R14: the newest alarm of a machine, also when it was cleared since. Null when it never had one.
+    public async Task<EquipmentEvent?> GetLastAlarmAsync(string machineCode)
+    {
+        return await db.EquipmentEvents
+            .AsNoTracking()
+            .Where(e => e.Equipment.Code == machineCode && e.Type == EquipmentEventType.Alarm)
+            .OrderByDescending(e => e.Id)
+            .FirstOrDefaultAsync();
+    }
+
+    // The lots in process on a machine. A machine runs one lot at a time in this demo, but nothing
+    // in the data model says so, so this is a list.
+    public async Task<List<string>> GetRunningLotNumbersAsync(int machineId)
+    {
+        return await db.Lots
+            .Where(l => l.Status == LotStatus.InProcess && l.CurrentEquipmentId == machineId)
+            .OrderBy(l => l.LotNumber)
+            .Select(l => l.LotNumber)
+            .ToListAsync();
+    }
+
     private async Task CheckSimulatedAsync(string machineCode)
     {
         var machine = await db.Equipment.AsNoTracking().SingleOrDefaultAsync(e => e.Code == machineCode)

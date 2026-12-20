@@ -5,8 +5,9 @@ namespace MiniMes.Web.Domain;
 // A group of wafers that moves through the route together.
 public class Lot
 {
-    // The user name on events that the MES writes by itself.
-    private const string SystemUser = "system";
+    // The user name on events that the MES writes by itself. Public, because reports look for
+    // such events (ReportingService.GetToolExcursionsAsync).
+    public const string SystemUser = "system";
 
     // The measurement column is decimal(18,4): 14 digits before the point and 4 after it.
     private const int MeasurementDecimals = 4;
@@ -219,7 +220,7 @@ public class Lot
             // R5: the lot stays at the same step, on hold, and the machine is blocked.
             var reason = $"{version.MeasurementName} {FormatNumber(measurement)} {version.Unit} is outside spec "
                 + $"{FormatNumber(version.Lsl)}–{FormatNumber(version.Usl)} {version.Unit} on {machine.Code}.";
-            PutOnHold(HoldKind.Fail, reason, $"Auto hold: {reason}", machine, utcNow);
+            PutOnHold(HoldKind.Fail, reason, $"Auto hold: {reason}", machine, SystemUser, EventSource.System, utcNow);
             machine.Block(SystemUser, $"{LotNumber}: {reason}", utcNow);
         }
         else
@@ -251,7 +252,7 @@ public class Lot
         }
 
         var reason = $"Containment: this lot also ran on {machine.Code}, which just failed {failedLotNumber}. Check it before it continues.";
-        PutOnHold(HoldKind.Containment, reason, reason, machine, utcNow);
+        PutOnHold(HoldKind.Containment, reason, reason, machine, SystemUser, EventSource.System, utcNow);
         return true;
     }
 
@@ -273,8 +274,34 @@ public class Lot
         }
 
         var reason = $"Equipment alarm on {machine.Code}: {alarmText}. The run was interrupted.";
-        PutOnHold(HoldKind.EquipmentAlarm, reason, reason, machine, utcNow);
+        PutOnHold(HoldKind.EquipmentAlarm, reason, reason, machine, SystemUser, EventSource.System, utcNow);
         return true;
+    }
+
+    // R10, Q28: a manual hold, which the AI assistant may place. Allowed for a lot that is Waiting or
+    // InProcess. Returns the machine the lot was running on, or null when it was waiting.
+    // Needs CurrentEquipment for a lot in process.
+    public Equipment? HoldManually(string reason, string userName, EventSource source, DateTime utcNow)
+    {
+        if (Status == LotStatus.OnHold)
+        {
+            throw new DomainException($"{LotNumber} is already on hold. An engineer must release, rework or scrap it.");
+        }
+
+        if (Status == LotStatus.Completed || Status == LotStatus.Scrapped)
+        {
+            throw new DomainException($"{LotNumber} is {Status.ToString().ToLowerInvariant()}, so it cannot be put on hold.");
+        }
+
+        // The same check as a decision (R6), so the reason always fits its column.
+        var cleanReason = ReasonText.Clean(reason, "Add a reason for the hold. It is saved in the lot history.");
+
+        // R13: a lot held while in process leaves its machine, as with containment (R5). The machine's
+        // report for this run (S6F11) then arrives late: it is logged and changes nothing.
+        var machine = Status == LotStatus.InProcess ? GetLoaded(CurrentEquipment) : null;
+
+        PutOnHold(HoldKind.Manual, cleanReason, cleanReason, machine, userName, source, utcNow);
+        return machine;
     }
 
     // R6: runs the chosen decision. Needs what Release needs.
@@ -460,7 +487,10 @@ public class Lot
         }
     }
 
-    private void PutOnHold(HoldKind kind, string reason, string comment, Equipment machine, DateTime utcNow)
+    // machine is the machine the hold is about. It is null only for a manual hold of a waiting lot.
+    private void PutOnHold(
+        HoldKind kind, string reason, string comment, Equipment? machine,
+        string userName, EventSource source, DateTime utcNow)
     {
         Status = LotStatus.OnHold;
         HoldKind = kind;
@@ -471,10 +501,10 @@ public class Lot
         {
             Type = LotEventType.Hold,
             Timestamp = utcNow,
-            UserName = SystemUser,
-            Source = EventSource.System,
+            UserName = userName,
+            Source = source,
             RouteStepId = CurrentStepId,
-            EquipmentId = machine.Id,
+            EquipmentId = machine?.Id,
             Comment = comment
         });
     }

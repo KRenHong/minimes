@@ -18,8 +18,9 @@ pick them up. A line is ticked when the later task has done it.
       request as `Rejected` (R6, Q18).
 - [x] **Task 04:** reject a reason longer than 500 characters with a clear message. Otherwise the save
       fails with a database error (R6). The check is in the domain (`ReasonText`).
-- [ ] **Task 07:** the manual hold (`hold_lot`) must use the same `ReasonText` check.
-      `request_disposition` already does.
+- [x] **Task 07:** the manual hold (`hold_lot`) must use the same `ReasonText` check.
+      `request_disposition` already does. Done: `Lot.HoldManually` calls `ReasonText.Clean`
+      (`ManualHoldRulesTests`, `McpToolsTests`).
 
 ## From Task 03
 
@@ -33,8 +34,9 @@ pick them up. A line is ticked when the later task has done it.
 
 - [x] **Task 06:** the blocked banner on Tools always says "after an out-of-spec result". Add the text
       for an alarm (R14). Done: "after an equipment alarm (S5F1)", with the alarm text as the reason.
-- [ ] **Task 07:** remove `SimulateAiRequestTests.cs` together with the "Simulate AI request" button that
-      it tests.
+- [x] **Task 07:** remove `SimulateAiRequestTests.cs` together with the "Simulate AI request" button that
+      it tests. Done: button, handler and test file removed; `McpToolsTests` checks the Holds page has no
+      such button.
 - [ ] **Not planned (known limit):** machines have no `RowVersion`. An old Tools tab can clear a newer
       block of the same machine.
 - [ ] **Not planned (known limit):** before 09:00 the seed data is dated yesterday (Q8), so "Track-outs per
@@ -42,9 +44,10 @@ pick them up. A line is ticked when the later task has done it.
 
 ## From Task 05
 
-- [ ] **Task 07:** `MasterDataService` has no read methods yet. The Master data page reads the route and the
+- [x] **Task 07:** `MasterDataService` has no read methods yet. The Master data page reads the route and the
       machines through `LotService.GetRouteAsync` / `GetMachinesAsync`. Add the reads that `get_step_spec` and
-      the `mes://route/BAW-2600A` resource need when they are written.
+      the `mes://route/BAW-2600A` resource need when they are written. Done: `GetStepAsync` and
+      `GetRouteAsync(productCode)`. The Master data page still reads through `LotService` (not changed).
 - [ ] **Not planned (known limit):** the qualification grid has no concurrency token. If two engineers save
       the grid from pages loaded at the same time, the last save wins. Only a row that is added twice or deleted
       twice gives the "changed at the same moment" message.
@@ -99,3 +102,46 @@ pick them up. A line is ticked when the later task has done it.
       answers S2F42 with HCACK other than 0); it only writes a log line, and the lot stays InProcess
       with no run. Way out: alarm, clear, release, as above. This only happens if the database
       changes between the MES's save and the simulator's read.
+
+## From Task 07
+
+- [ ] **Not planned (known limit):** a manual hold (`hold_lot`) of a lot running on SPT-02 does not tell
+      the machine to stop: R10 forbids the AI any equipment command, and the MES has no abort message. The
+      run goes on, and its S6F11 is logged and changes nothing (R13). Same "late S6F11" gap as in Task 06:
+      if an engineer released the lot and tracked it in again within the run time, the old report would
+      count for the new run.
+- [ ] **Not planned (known limit):** the MCP endpoint `/mcp` has no authentication, like the rest of the
+      demo (role cookie only). Any program that can reach http://localhost:5080 can call the tools as
+      `ai-assistant`. Also, the SDK does not check the `Origin` header and `AllowedHosts` is `"*"`, so a web
+      page in the browser could reach `/mcp` through DNS rebinding (the MCP spec asks servers to validate
+      `Origin`). The damage is limited to what the assistant may do: a manual hold and a request, which an
+      engineer then decides. A real setup would add authentication (the SDK supports ASP.NET Core
+      authorization on tools through `AddAuthorizationFilters`), an `Origin` check and a fixed `AllowedHosts`.
+- [ ] **Not planned (known limit):** the hold events that `get_tool_excursions` lists are found by "a Hold by
+      the system on this machine at the exact time of a Fail track-out on it" (R5, R7: the MES saves the Fail
+      and the holds it causes together, with one time, as user `system`). Fix round 1 added "by the system":
+      a manual hold (AI or engineer) at the same instant is no longer counted. An **alarm** hold (R14) is also
+      written by the system, so one saved at the same 100 ns as a Fail would still be counted; it cannot
+      happen in practice, because the handler takes one machine message at a time and each gets its own
+      receipt time.
+- [ ] **Dependency note (accepted):** `ModelContextProtocol.AspNetCore` 2.5.0, the newest stable MCP SDK with a
+      `net10.0` target, brings `Microsoft.Extensions.*.Abstractions`, `Microsoft.Extensions.Options` and
+      `Microsoft.Extensions.Primitives` 11.0.1, `System.Diagnostics.DiagnosticSource` 11.0.1 and
+      `Microsoft.Extensions.AI.Abstractions` 11.1.0 into the `net10.0` app. CLAUDE.md pins only EF Core to
+      10.0.x (EF Core 11 needs .NET 11); these packages are stable, target `net10.0` themselves, and are
+      the versions the SDK is built and tested against. EF Core stays on 10.0.16 and all tests pass. If a
+      problem shows up, the fallback is SDK 2.4.1, the last version on the 10.0.x abstractions.
+- [ ] **Later (nit):** `Lot.SystemUser` became `public` for the excursion query, but
+      `e.Source == EventSource.System` alone already excludes manual holds (every System event is written
+      by `system`). Drop the `UserName` condition and make the constant `private` again.
+- [ ] **Later (nit):** `ReportingService` lots-to-review query: `.Max(e => (DateTime?)e.Timestamp)` needs a
+      one-line comment (the cast makes `Max` give `null` instead of throwing when there is no Completed
+      event).
+- [ ] **Later (nit):** `GetToolExcursionsAsync` calls `GetBlockedMachinesAsync()` only for `HasFail`, which
+      also builds lists that are thrown away, and repeats the "completed and ran on this machine" filter.
+      Share the filter in a cleanup.
+- [ ] **Later (nit):** MCP lot numbers match ignoring case and trailing spaces (SQL Server rules) but not
+      a leading space (" L0003" gives "There is no lot  L0003."). Trim the lot number in `McpInput`.
+- [ ] **Later (nit):** an argument left out of an MCP call entirely gets only the SDK's generic "An error
+      occurred invoking '<tool>'." (the SDK refuses it before `McpInput` runs); `null` or blank values get
+      the clear `McpInput` message.
