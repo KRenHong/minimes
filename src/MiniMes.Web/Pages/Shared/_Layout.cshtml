@@ -33,6 +33,8 @@
     <title>@ViewData["Title"] - Mini MES</title>
     <link rel="stylesheet" href="~/lib/tabler/css/tabler.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @* A page can add to the head, e.g. an automatic refresh (Equipment and Lots pages). *@
+    @await RenderSectionAsync("Head", required: false)
 </head>
 <body>
     <div class="page">

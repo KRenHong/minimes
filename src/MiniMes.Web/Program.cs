@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
+using MiniMes.Web.Equipment;
 using MiniMes.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,6 +16,19 @@ builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<LotService>();
 builder.Services.AddScoped<ReportingService>();
 builder.Services.AddScoped<MasterDataService>();
+builder.Services.AddScoped<EquipmentService>();
+
+// Task 06, the simulated machine (R13, R14). Singleton means one object for the whole app: the
+// queues and the simulator's settings must be the same for every request and both background
+// services. The second line hands out that same gateway object when someone asks for the interface.
+builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
+builder.Services.AddSingleton<SimulatedEquipmentGateway>();
+builder.Services.AddSingleton<IEquipmentGateway>(services => services.GetRequiredService<SimulatedEquipmentGateway>());
+builder.Services.AddSingleton<SimulatorState>();
+
+// Hosted services start with the app and stop with it.
+builder.Services.AddHostedService<EquipmentSimulator>();
+builder.Services.AddHostedService<EquipmentMessageHandler>();
 
 var app = builder.Build();
 
@@ -48,3 +62,12 @@ app.MapRazorPages()
    .WithStaticAssets();
 
 app.Run();
+
+// Program.cs has no class of its own: the compiler makes one, named Program, from the statements
+// above. "partial" lets this declaration merge with that generated class, and "public" makes it
+// visible to the test project, which starts the whole app with WebApplicationFactory<Program>.
+// Since .NET 10 the web SDK generates this same line itself (analyzer ASP0027, severity Information,
+// suggests removing it). It stays because decision Q25 asks for it, so the reason is visible here.
+public partial class Program
+{
+}

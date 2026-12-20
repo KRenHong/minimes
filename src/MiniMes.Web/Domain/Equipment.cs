@@ -65,6 +65,20 @@ public class Equipment
         });
     }
 
+    // R14: an alarm blocks the machine, like a failed measurement does (R5). userName is the
+    // machine's own code, because the machine reported it.
+    public void RaiseAlarm(string alarmText, string userName, DateTime utcNow)
+    {
+        NeedsCheck = true;
+        Events.Add(new EquipmentEvent
+        {
+            Type = EquipmentEventType.Alarm,
+            Timestamp = utcNow,
+            UserName = userName,
+            Comment = $"Alarm (S5F1): {alarmText}"
+        });
+    }
+
     // R12: an engineer checked the machine, so it may run lots again.
     public void Clear(string comment, string userName, DateTime utcNow)
     {

@@ -7,24 +7,48 @@
 
 @foreach (var blocked in Model.BlockedMachines)
 {
+    // R5: a failed measurement, R14: an alarm that the machine reported, or both (it failed a lot,
+    // then reported an alarm before anyone checked it).
+    var alarmOnly = blocked.HasAlarm && !blocked.HasFail;
+    var cause = "an out-of-spec result";
+    if (alarmOnly)
+    {
+        cause = "an equipment alarm (S5F1)";
+    }
+    else if (blocked.HasAlarm)
+    {
+        cause = "an out-of-spec result and an equipment alarm (S5F1)";
+    }
+
     <div class="notice notice-blocked" id="blocked-@blocked.Code">
         <div>
-            @* R5: a failed measurement is the only reason for now. Task 06 adds the alarm (R14). *@
-            <strong class="font-monospace">@blocked.Code</strong> is blocked after an out-of-spec result.
-            <div>@blocked.Reason</div>
-            @if (blocked.LotsToReview.Count == 0)
+            <strong class="font-monospace">@blocked.Code</strong> is blocked after @cause.
+            @if (blocked.HasFail)
             {
-                <div>No completed lots need a review.</div>
+                <div>@blocked.FailReason</div>
             }
-            else
+            @if (blocked.HasAlarm)
             {
-                <div>
-                    Completed lots that also ran on it need a review:
-                    @foreach (var lotNumber in blocked.LotsToReview)
-                    {
-                        <a class="font-monospace me-1" asp-page="/History/Index" asp-route-lotNumber="@lotNumber">@lotNumber</a>
-                    }
-                </div>
+                <div>@blocked.AlarmReason</div>
+            }
+            @* R5: the review of completed lots belongs to a failed measurement. An alarm alone (R14)
+               holds only the lot that was running, so the list is not shown for it. *@
+            @if (!alarmOnly)
+            {
+                if (blocked.LotsToReview.Count == 0)
+                {
+                    <div>No completed lots need a review.</div>
+                }
+                else
+                {
+                    <div>
+                        Completed lots that also ran on it need a review:
+                        @foreach (var lotNumber in blocked.LotsToReview)
+                        {
+                            <a class="font-monospace me-1" asp-page="/History/Index" asp-route-lotNumber="@lotNumber">@lotNumber</a>
+                        }
+                    </div>
+                }
             }
         </div>
 

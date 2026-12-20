@@ -2,12 +2,14 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
 using MiniMes.Web.Domain;
+using MiniMes.Web.Equipment;
 
 namespace MiniMes.Web.Services;
 
 // Every write method works the same way: check the role, load, let the domain apply its rules,
 // save once. The rules themselves are in the Domain folder.
-public class LotService(MesDbContext db)
+// The gateway is how the MES talks to the machines (R13).
+public class LotService(MesDbContext db, IEquipmentGateway gateway)
 {
     // SQL Server's error number for "Cannot insert duplicate key row ... with unique index".
     private const int DuplicateKeyError = 2601;
@@ -42,7 +44,8 @@ public class LotService(MesDbContext db)
         return lot;
     }
 
-    public async Task TrackInAsync(string lotNumber, int stepSequence, string machineCode, byte[] rowVersion, Actor actor)
+    // Returns the lot, so the page can tell whether a simulated machine now runs it.
+    public async Task<Lot> TrackInAsync(string lotNumber, int stepSequence, string machineCode, byte[] rowVersion, Actor actor)
     {
         CheckRole(actor, "track a lot in", UserRole.Operator, UserRole.Engineer);
 
@@ -52,32 +55,143 @@ public class LotService(MesDbContext db)
             .SingleOrDefaultAsync(e => e.Code == machineCode)
             ?? throw new DomainException($"There is no machine {machineCode}.");
 
-        lot.TrackIn(stepSequence, machine, actor.UserName, actor.Source, DateTime.UtcNow);
+        var utcNow = DateTime.UtcNow;
+        lot.TrackIn(stepSequence, machine, actor.UserName, actor.Source, utcNow);
+
+        // R2, R13: on a simulated machine the track-in starts a run: the MES sends the start command
+        // S2F41 with the recipe version. R7: the message is stored in the same save as the track-in,
+        // and sent only after that save worked. If the save fails, nothing was sent.
+        SecsMessage? start = null;
+        if (machine.IsSimulated)
+        {
+            // TrackIn has just set the lot's step and recipe version, or it would have thrown. The
+            // pattern gives them names and proves to the compiler that they are not null.
+            if (lot is not { CurrentStep: { } step, CurrentRecipeVersion: { } version })
+            {
+                throw new InvalidOperationException($"{lot.LotNumber} has no step or recipe version after its track-in.");
+            }
+
+            start = SecsMessage.Start(machine.Code, lot.Id, lot.LotNumber, step.Recipe.Name, version.Version);
+            AddMessage(start, MessageDirection.HostToEquipment, machine, lot.Id, utcNow);
+        }
+
         await SaveAsync();
+
+        if (start is not null)
+        {
+            await gateway.SendAsync(start);
+        }
+
+        return lot;
     }
 
+    // R3 with a measurement that a person typed in. A simulated machine refuses this (see Lot.TrackOut).
+    // Q13: a machine (role Equipment) never types a value; its only way is its S6F11 report,
+    // ReportProcessCompleteAsync below.
     public async Task<TrackOutOutcome> TrackOutAsync(string lotNumber, decimal measurement, byte[] rowVersion, Actor actor)
     {
-        CheckRole(actor, "track a lot out", UserRole.Operator, UserRole.Engineer, UserRole.Equipment);
+        CheckRole(actor, "track a lot out", UserRole.Operator, UserRole.Engineer);
 
         var lot = await LoadLotAsync(lotNumber, rowVersion);
-
-        var route = await LoadRouteAsync(lot);
-
-        // Read now, because tracking out takes the lot off the machine.
-        var machine = lot.CurrentEquipment;
-        var utcNow = DateTime.UtcNow;
-
-        var result = lot.TrackOut(measurement, route, actor.UserName, actor.Source, utcNow);
-
-        // The "!" says machine is not null: TrackOut has just refused every lot without a machine.
-        var heldLotNumbers = result == MeasurementResult.Fail
-            ? await HoldOtherLotsAsync(lot, machine!, utcNow)
-            : [];
+        var outcome = await ApplyTrackOutAsync(lot, measurement, actor, DateTime.UtcNow);
 
         // R7: one save for the lot, its events, the contained lots and the blocked machine.
         await SaveAsync();
-        return new TrackOutOutcome(result, lot, machine!.Code, heldLotNumbers);
+        return outcome;
+    }
+
+    // R13: the machine reports the end of a run (S6F11) with its measurement, and R3 runs with the
+    // machine as the user and the source Equipment.
+    // R7: the message is stored in the same save as the track-out it causes.
+    // Returns null when the report changed nothing but the log: the lot is unknown, or it is no longer
+    // in process on this machine (e.g. held after an alarm, R14).
+    public async Task<TrackOutOutcome?> ReportProcessCompleteAsync(SecsMessage report, Actor actor)
+    {
+        CheckRole(actor, "report the end of a run", UserRole.Equipment);
+
+        var machine = await FindMachineAsync(report.EquipmentCode);
+        var measurement = report.ReadDecimal("measurement")
+            ?? throw new DomainException($"{report.Code} from {machine.Code} has no measurement.");
+        var lotNumber = await FindLotNumberAsync(report.LotId);
+        var lot = lotNumber is null ? null : await LoadLotAsync(lotNumber, rowVersion: null);
+        var utcNow = ReceivedOrNow(report);
+
+        AddMessage(report, MessageDirection.EquipmentToHost, machine, lot?.Id, utcNow);
+
+        if (lot is null || !lot.IsInProcessOn(machine))
+        {
+            await SaveAsync();
+            return null;
+        }
+
+        var outcome = await ApplyTrackOutAsync(lot, measurement, actor, utcNow);
+        await SaveAsync();
+        return outcome;
+    }
+
+    // R14: the machine reports an alarm (S5F1). The machine is blocked and every lot in process on it
+    // is held. R7: the message, the alarm and the holds are one save. Returns the held lot numbers.
+    public async Task<List<string>> ReportAlarmAsync(SecsMessage alarm, Actor actor)
+    {
+        CheckRole(actor, "report an alarm", UserRole.Equipment);
+
+        var machine = await FindMachineAsync(alarm.EquipmentCode);
+        var alarmText = alarm.ReadText("alarm") ?? "Unknown alarm";
+        var utcNow = ReceivedOrNow(alarm);
+
+        AddMessage(alarm, MessageDirection.EquipmentToHost, machine, lotId: null, utcNow);
+        machine.RaiseAlarm(alarmText, actor.UserName, utcNow);
+
+        var runningLots = await db.Lots
+            .Where(l => l.Status == LotStatus.InProcess && l.CurrentEquipmentId == machine.Id)
+            .OrderBy(l => l.LotNumber)
+            .ToListAsync();
+
+        var heldLotNumbers = new List<string>();
+        foreach (var lot in runningLots)
+        {
+            if (lot.HoldForAlarm(machine, alarmText, utcNow))
+            {
+                heldLotNumbers.Add(lot.LotNumber);
+            }
+        }
+
+        await SaveAsync();
+        return heldLotNumbers;
+    }
+
+    // R8: stores a message that changes nothing else, such as S2F42 or a reply of the MES. A message
+    // about a lot that does not exist is stored without the lot.
+    public async Task LogMessageAsync(SecsMessage message, MessageDirection direction, Actor actor)
+    {
+        CheckRole(actor, "log an equipment message", UserRole.Equipment);
+
+        var machine = await FindMachineAsync(message.EquipmentCode);
+        var lotNumber = await FindLotNumberAsync(message.LotId);
+        var lotId = lotNumber is null ? null : message.LotId;
+
+        AddMessage(message, direction, machine, lotId, ReceivedOrNow(message));
+        await SaveAsync();
+    }
+
+    // R8: one message from a machine is stored once. After a save that failed, the handler asks this
+    // before it tries again or stores the message alone: a save can fail AFTER its commit (e.g. the
+    // connection breaks while the answer is on its way), and then the message and its effects are
+    // already stored. The receipt time identifies the message (see SecsMessage.ReceivedAtUtc); the
+    // index on (EquipmentId, Timestamp) makes this a quick lookup.
+    public async Task<bool> IsStoredAsync(SecsMessage message)
+    {
+        if (message.ReceivedAtUtc is not { } receivedAt)
+        {
+            return false;
+        }
+
+        return await db.EquipmentMessages.AnyAsync(m =>
+            m.Equipment.Code == message.EquipmentCode
+            && m.Direction == MessageDirection.EquipmentToHost
+            && m.Stream == message.Stream
+            && m.Function == message.Function
+            && m.Timestamp == receivedAt);
     }
 
     // R6: an engineer releases, reworks or scraps a held lot.
@@ -311,6 +425,71 @@ public class LotService(MesDbContext db)
         db.Entry(lot).Property(l => l.Status).IsModified = true;
     }
 
+    // R3-R5: the part of a track-out that a typed measurement and a machine's report share. The
+    // caller saves.
+    private async Task<TrackOutOutcome> ApplyTrackOutAsync(Lot lot, decimal measurement, Actor actor, DateTime utcNow)
+    {
+        var route = await LoadRouteAsync(lot);
+
+        // Read now, because tracking out takes the lot off the machine.
+        var machine = lot.CurrentEquipment;
+
+        var result = lot.TrackOut(measurement, route, actor.UserName, actor.Source, utcNow);
+
+        // TrackOut has just refused every lot without a machine, so this never happens. The check
+        // proves to the compiler that machine is not null from here on.
+        if (machine is null)
+        {
+            throw new InvalidOperationException($"{lot.LotNumber} was tracked out without a machine.");
+        }
+
+        var heldLotNumbers = result == MeasurementResult.Fail
+            ? await HoldOtherLotsAsync(lot, machine, utcNow)
+            : [];
+
+        return new TrackOutOutcome(result, lot, machine.Code, heldLotNumbers);
+    }
+
+    private async Task<Domain.Equipment> FindMachineAsync(string machineCode)
+    {
+        return await db.Equipment.SingleOrDefaultAsync(e => e.Code == machineCode)
+            ?? throw new DomainException($"There is no machine {machineCode}.");
+    }
+
+    // Null when the message has no lot, or a lot that does not exist.
+    private async Task<string?> FindLotNumberAsync(int? lotId)
+    {
+        if (lotId is null)
+        {
+            return null;
+        }
+
+        return await db.Lots.Where(l => l.Id == lotId).Select(l => l.LotNumber).SingleOrDefaultAsync();
+    }
+
+    // A received message is stored with its receipt time, so a second try stores the same time and
+    // IsStoredAsync can find it. A message the MES builds (a reply) gets the time now.
+    private static DateTime ReceivedOrNow(SecsMessage message)
+    {
+        return message.ReceivedAtUtc ?? DateTime.UtcNow;
+    }
+
+    // R8: messages are only ever added. The caller saves.
+    private void AddMessage(SecsMessage message, MessageDirection direction, Domain.Equipment machine, int? lotId, DateTime utcNow)
+    {
+        db.EquipmentMessages.Add(new EquipmentMessage
+        {
+            EquipmentId = machine.Id,
+            LotId = lotId,
+            Timestamp = utcNow,
+            Direction = direction,
+            Stream = message.Stream,
+            Function = message.Function,
+            Name = message.Name,
+            Body = message.Body
+        });
+    }
+
     // R5: asks every other active lot to hold itself if it ran on the failed machine. The domain
     // decides from the lot's history, so each lot needs all of its events, not a filtered part.
     private async Task<List<string>> HoldOtherLotsAsync(Lot failedLot, Domain.Equipment machine, DateTime utcNow)
@@ -342,7 +521,7 @@ public class LotService(MesDbContext db)
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new DomainException("This lot was changed by someone else. Reload and try again.");
+            throw new DomainException("This lot was changed by someone else. Reload and try again.") { IsConflict = true };
         }
     }
 }

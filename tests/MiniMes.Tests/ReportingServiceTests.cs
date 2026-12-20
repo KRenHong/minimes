@@ -163,7 +163,7 @@ public class ReportingServiceTests(MesTestDatabase database) : IAsyncLifetime
         await using (var db = database.CreateContext())
         {
             var engineer = new Actor("eng.tan", UserRole.Engineer, EventSource.Web);
-            await new LotService(db).ClearMachineAsync("SPT-02", "Target replaced", engineer);
+            await new LotService(db, new RecordingGateway()).ClearMachineAsync("SPT-02", "Target replaced", engineer);
         }
 
         Assert.Empty(await ReadAsync(r => r.GetBlockedMachinesAsync()));

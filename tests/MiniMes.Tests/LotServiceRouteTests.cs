@@ -69,7 +69,7 @@ public class LotServiceRouteTests(MesTestDatabase database) : IAsyncLifetime
         await using var db = _calls.CreateContext(probe);
 
         await Assert.ThrowsAsync<DomainException>(
-            () => new LotService(db).CreateLotAsync(22, LotServiceCalls.Operator));
+            () => new LotService(db, new RecordingGateway()).CreateLotAsync(22, LotServiceCalls.Operator));
 
         var lot = await _calls.LoadLotAsync("L0006");
         Assert.Equal(11, lot.WaferCount);
@@ -223,7 +223,7 @@ public class LotServiceRouteTests(MesTestDatabase database) : IAsyncLifetime
         await using var db = database.CreateContext();
 
         var exception = await Assert.ThrowsAsync<DomainException>(
-            () => new LotService(db).TrackOutAsync("L9999", 200m, [], LotServiceCalls.Operator));
+            () => new LotService(db, new RecordingGateway()).TrackOutAsync("L9999", 200m, [], LotServiceCalls.Operator));
 
         Assert.Equal("There is no lot L9999.", exception.Message);
     }

@@ -1,9 +1,130 @@
 @page
+@model IndexModel
+@using MiniMes.Web.Equipment
 @{
     ViewData["Title"] = "Equipment";
-    ViewData["Subtitle"] = "Machine status and the SECS/GEM message log.";
+    ViewData["Subtitle"] = "Machine status and the SECS/GEM-style message log. The page reloads every few seconds.";
 }
 
+@section Head {
+    <meta http-equiv="refresh" content="@PageRefresh.SecondsFor(TempData)" />
+}
+
+<div class="row row-cards mb-3" id="machines">
+    @foreach (var machine in Model.Machines)
+    {
+        var blocked = Model.BlockedMachines.FirstOrDefault(b => b.Code == machine.Code);
+        var running = Model.RunningLots.Where(l => l.CurrentEquipmentId == machine.Id).Select(l => l.LotNumber).ToList();
+        var steps = string.Join(", ", machine.Qualifications.Select(q => q.RouteStep.Sequence).Order());
+
+        // Blocked wins: a blocked machine may run nothing new, whatever else is true.
+        var stateText = "Idle";
+        var stateChip = "chip-Waiting";
+        if (blocked is not null)
+        {
+            stateText = "Blocked";
+            stateChip = "chip-OnHold";
+        }
+        else if (running.Count > 0)
+        {
+            stateText = $"Processing {string.Join(", ", running)}";
+            stateChip = "chip-InProcess";
+        }
+
+        <div class="col-md-6 col-xl-4">
+            <div class="card h-100" id="machine-@machine.Code">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-2">
+                        <h2 class="card-title mb-0 font-monospace">@machine.Code</h2>
+                        @if (machine.IsSimulated)
+                        {
+                            <span class="chip chip-simulated">Simulated</span>
+                        }
+                        <span class="chip @stateChip ms-auto machine-state">@stateText</span>
+                    </div>
+                    <div class="text-secondary mt-1">@machine.Name · qualified for step @(steps == "" ? "—" : steps)</div>
+
+                    @if (blocked is not null)
+                    {
+                        @* R5 and/or R14: why an engineer must check it. The stored reasons already say
+                           which; a null reason writes nothing. *@
+                        <div class="machine-reason mt-2">
+                            @blocked.FailReason
+                            @blocked.AlarmReason
+                            <a asp-page="/Tools/Index" asp-route-machine="@machine.Code">Check it on Tools &amp; SPC</a>
+                        </div>
+                    }
+
+                    @foreach (var run in Model.PendingRuns.Where(r => r.MachineCode == machine.Code))
+                    {
+                        var seconds = Math.Max(0, Math.Ceiling((run.DueAtUtc - DateTime.UtcNow).TotalSeconds));
+                        <div class="text-secondary mt-2">Run of <span class="font-monospace">@run.LotNumber</span>: S6F11 in about @seconds s.</div>
+                    }
+
+                    @if (machine.IsSimulated)
+                    {
+                        var nextResult = Model.NextResult(machine.Code);
+
+                        <div class="mt-3">
+                            <div class="form-label mb-1">Next result</div>
+                            @* R13: buttons, not a dropdown, so the 2-second reload cannot undo a choice before it is sent. *@
+                            <form method="post" asp-page-handler="NextResult" class="btn-group w-100" role="group" aria-label="Next result" id="next-result">
+                                <input type="hidden" name="machineCode" value="@machine.Code" />
+                                @foreach (var option in Enum.GetValues<SimulatedResult>())
+                                {
+                                    <button type="submit" name="result" value="@option" aria-pressed="@(option == nextResult ? "true" : "false")"
+                                            class="btn @(option == nextResult ? "btn-primary" : null)">@DisplayText.NextResult(option)</button>
+                                }
+                            </form>
+
+                            <form method="post" asp-page-handler="Alarm" class="mt-2" id="send-alarm">
+                                <input type="hidden" name="machineCode" value="@machine.Code" />
+                                <button type="submit" class="btn btn-outline-danger w-100">Send alarm (S5F1)</button>
+                            </form>
+
+                            @if (!Model.IsEngineer)
+                            {
+                                @* R9: only a hint. The service refuses an operator who tries anyway. *@
+                                <div class="operator-hint small mt-2">You are signed in as an operator. Switch to Engineer at the top right to change the simulator.</div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
 <div class="card">
-    <div class="card-body text-secondary">This page is built in Task 06.</div>
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Message log</h2>
+            <div class="text-secondary">Every message in both directions, newest first (last @Model.Messages.Count). Append-only. Times are local.</div>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-vcenter card-table" id="messages">
+            <thead>
+                <tr><th>Time</th><th>Direction</th><th>Message</th><th>Name</th><th>Lot</th><th>Body</th></tr>
+            </thead>
+            <tbody>
+                @if (Model.Messages.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-secondary">No messages yet.</td></tr>
+                }
+                @foreach (var message in Model.Messages)
+                {
+                    var toMachine = message.Direction == MessageDirection.HostToEquipment;
+                    <tr>
+                        <td class="font-monospace text-nowrap">@DisplayText.TimeWithSeconds(message.Timestamp)</td>
+                        <td class="text-nowrap"><span class="direction @(toMachine ? "direction-out" : "direction-in")">@(toMachine ? $"MES → {message.Equipment.Code}" : $"{message.Equipment.Code} → MES")</span></td>
+                        <td class="font-monospace fw-bold">S@(message.Stream)F@(message.Function)</td>
+                        <td>@message.Name</td>
+                        <td class="font-monospace">@(message.Lot?.LotNumber ?? "—")</td>
+                        <td class="font-monospace small message-body">@message.Body</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 </div>

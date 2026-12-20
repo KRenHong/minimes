@@ -28,6 +28,29 @@ public class IndexModel(LotService lotService, ReportingService reportingService
     public Lot? TrackInLot { get; private set; }
     public Lot? TrackOutLot { get; private set; }
 
+    // R13: while a simulated machine runs a lot, the page reloads itself (PageRefresh), so the
+    // automatic track-out (S6F11) shows up without a click. Not while a form for a lot is open (the
+    // track-in panel, or the track-out panel of a lot on a normal machine): a reload would throw away
+    // what someone is typing. The open track-out panel of the running lot itself has no form, only
+    // "Waiting for … to report", so that one does reload.
+    public bool RefreshWhileRunning
+    {
+        get
+        {
+            if (TrackInLot is not null)
+            {
+                return false;
+            }
+
+            if (TrackOutLot is not null)
+            {
+                return TrackOutLot.CurrentEquipment is { IsSimulated: true };
+            }
+
+            return Lots.Any(l => l.Status == LotStatus.InProcess && l.CurrentEquipment is { IsSimulated: true });
+        }
+    }
+
     // /Lots?lot=L0006&panel=in opens the track-in panel for L0006.
     public async Task OnGetAsync(string? lot, string? panel)
     {
@@ -75,8 +98,12 @@ public class IndexModel(LotService lotService, ReportingService reportingService
     {
         try
         {
-            await lotService.TrackInAsync(lotNumber, step, machine, rowVersion ?? [], currentUser.ToActor());
-            TempData["Success"] = $"{lotNumber} tracked in at step {step} on {machine}. Enter the measurement when the run finishes.";
+            var lot = await lotService.TrackInAsync(lotNumber, step, machine, rowVersion ?? [], currentUser.ToActor());
+
+            // R13: a simulated machine reports the measurement itself.
+            TempData["Success"] = lot.CurrentEquipment is { IsSimulated: true }
+                ? $"{lotNumber} tracked in at step {step} on {machine}. The MES sent the start command (S2F41); {machine} reports the measurement when the run is done."
+                : $"{lotNumber} tracked in at step {step} on {machine}. Enter the measurement when the run finishes.";
             return RedirectToPanel(lotNumber, TrackOutPanel);
         }
         catch (DomainException exception)

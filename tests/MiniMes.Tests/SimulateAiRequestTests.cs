@@ -18,7 +18,7 @@ public class SimulateAiRequestTests
         // A context without a connection: the answer must come before any database work.
         await using var db = new MesDbContext(new DbContextOptionsBuilder<MesDbContext>().UseSqlServer().Options);
         var environment = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" }).Environment;
-        var page = new IndexModel(new LotService(db), new CurrentUser(new HttpContextAccessor()), environment);
+        var page = new IndexModel(new LotService(db, new RecordingGateway()), new CurrentUser(new HttpContextAccessor()), environment);
 
         var result = await page.OnPostSimulateAiRequestAsync();
 

@@ -35,8 +35,8 @@ public class DispositionServiceTests(MesTestDatabase database) : IAsyncLifetime
         var lotInFirst = await first.Lots.SingleAsync(l => l.LotNumber == "L0005");
         var lotInSecond = await second.Lots.SingleAsync(l => l.LotNumber == "L0005");
 
-        await new LotService(first).TrackInAsync("L0005", 10, "SPT-01", lotInFirst.RowVersion, LotServiceCalls.Operator);
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second).TrackInAsync(
+        await new LotService(first, new RecordingGateway()).TrackInAsync("L0005", 10, "SPT-01", lotInFirst.RowVersion, LotServiceCalls.Operator);
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second, new RecordingGateway()).TrackInAsync(
             "L0005", 10, "SPT-01", lotInSecond.RowVersion, Engineer));
 
         Assert.Equal(ChangedBySomeoneElse, exception.Message);
@@ -274,32 +274,32 @@ public class DispositionServiceTests(MesTestDatabase database) : IAsyncLifetime
     {
         rowVersion ??= await GetRowVersionAsync(lotNumber);
         await using var db = database.CreateContext();
-        return await new LotService(db).DecideAsync(lotNumber, action, reason, rowVersion, actor ?? Engineer);
+        return await new LotService(db, new RecordingGateway()).DecideAsync(lotNumber, action, reason, rowVersion, actor ?? Engineer);
     }
 
     private async Task<int> RequestAsync(string lotNumber, DispositionAction action, SaveProbe? probe = null)
     {
         await using var db = probe is null ? database.CreateContext() : _calls.CreateContext(probe);
-        var request = await new LotService(db).RequestDispositionAsync(lotNumber, action, "Looks fine", Assistant);
+        var request = await new LotService(db, new RecordingGateway()).RequestDispositionAsync(lotNumber, action, "Looks fine", Assistant);
         return request.Id;
     }
 
     private async Task ApproveAsync(int requestId, byte[] rowVersion, Actor? actor = null)
     {
         await using var db = database.CreateContext();
-        await new LotService(db).ApproveRequestAsync(requestId, rowVersion, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).ApproveRequestAsync(requestId, rowVersion, actor ?? Engineer);
     }
 
     private async Task RejectAsync(int requestId, byte[] rowVersion, Actor? actor = null)
     {
         await using var db = database.CreateContext();
-        await new LotService(db).RejectRequestAsync(requestId, rowVersion, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).RejectRequestAsync(requestId, rowVersion, actor ?? Engineer);
     }
 
     private async Task ClearAsync(string machineCode, string comment, Actor actor)
     {
         await using var db = database.CreateContext();
-        await new LotService(db).ClearMachineAsync(machineCode, comment, actor);
+        await new LotService(db, new RecordingGateway()).ClearMachineAsync(machineCode, comment, actor);
     }
 
     private async Task<byte[]> GetRowVersionAsync(string lotNumber)

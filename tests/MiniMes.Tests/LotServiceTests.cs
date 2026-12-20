@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Domain;
+using MiniMes.Web.Equipment;
 using MiniMes.Web.Services;
 
 namespace MiniMes.Tests;
@@ -29,7 +30,7 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
     {
         await using (var db = database.CreateContext())
         {
-            await new LotService(db).CreateLotAsync(12, Engineer);
+            await new LotService(db, new RecordingGateway()).CreateLotAsync(12, Engineer);
         }
 
         var lot = await LoadLotAsync("L0006");
@@ -89,7 +90,7 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
         await MoveL0005ToStep20Async();
         await TrackInAsync("L0005", 20, "SPT-02");
 
-        var outcome = await TrackOutAsync("L0005", 1030m);
+        var outcome = await ReportAsync("L0005", 1030m);
 
         Assert.Equal(MeasurementResult.Fail, outcome.Result);
         Assert.Equal(["L0003", "L0004"], outcome.HeldLotNumbers);
@@ -118,17 +119,44 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
 
     // R7: the failed lot, the contained lots and the machine are one save. When the lot's part is
     // refused, nothing else may be stored either.
+    // Q13: on SPT-02 the result comes from the machine's S6F11, which has no form and no RowVersion of
+    // its own. So someone else changes the lot just before that save: the version EF Core loaded is
+    // then old, exactly as with a stale form.
     [Fact]
     public async Task R7_TrackOut_FailWithAnOldRowVersion_SavesNothing()
     {
         await MoveL0005ToStep20Async();
-        var oldRowVersion = (await LoadLotAsync("L0005")).RowVersion;
         await TrackInAsync("L0005", 20, "SPT-02");
+        var calls = new LotServiceCalls(database);
+        var before = "";
+        var probe = new SaveProbe(async () =>
+        {
+            await using (var other = database.CreateContext())
+            {
+                // L0005 has 24 wafers in the seed; the value must really change to give a new RowVersion.
+                var sameLot = await other.Lots.SingleAsync(l => l.LotNumber == "L0005");
+                sameLot.WaferCount = 23;
+                await other.SaveChangesAsync();
+            }
 
-        var exception = await Assert.ThrowsAsync<DomainException>(
-            () => TrackOutAsync("L0005", 1030m, Operator, oldRowVersion));
+            // Everything as it is just before the refused save, the other person's change included.
+            before = await calls.ReadEverythingAsync();
+        });
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => ReportAsync("L0005", 1030m, probe));
 
         Assert.Equal("This lot was changed by someone else. Reload and try again.", exception.Message);
+        Assert.True(exception.IsConflict);
+
+        // Nothing of the report was saved, not even its S6F11 row (R7 + R8: the message and the
+        // track-out are one save).
+        Assert.Equal(before, await calls.ReadEverythingAsync());
+        var lotId = (await LoadLotAsync("L0005")).Id;
+        await using (var db = database.CreateContext())
+        {
+            Assert.False(await db.EquipmentMessages.AnyAsync(m => m.Stream == 6 && m.Function == 11 && m.LotId == lotId));
+        }
+
         Assert.Equal(LotStatus.InProcess, (await LoadLotAsync("L0005")).Status);
         Assert.Equal(LotStatus.Waiting, (await LoadLotAsync("L0003")).Status);
         Assert.Equal(LotStatus.InProcess, (await LoadLotAsync("L0004")).Status);
@@ -180,7 +208,7 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
     public async Task R9_Assistant_CannotCreateOrTrack()
     {
         await using var db = database.CreateContext();
-        var service = new LotService(db);
+        var service = new LotService(db, new RecordingGateway());
 
         var create = await Assert.ThrowsAsync<DomainException>(() => service.CreateLotAsync(25, Assistant));
         var trackIn = await Assert.ThrowsAsync<DomainException>(() => TrackInAsync("L0005", 10, "SPT-01", Assistant));
@@ -191,16 +219,26 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
         Assert.Equal("The role Assistant is not allowed to track a lot out.", trackOut.Message);
     }
 
+    // R9, Q13: a machine may not create a lot, track one in, or type a track-out (not even for L0004 on
+    // another machine). Its only way is its own S6F11 report about the lot it runs.
     [Fact]
     public async Task R9_Equipment_CanOnlyTrackOut()
     {
         await using var db = database.CreateContext();
-        await Assert.ThrowsAsync<DomainException>(() => new LotService(db).CreateLotAsync(25, Machine));
-        await Assert.ThrowsAsync<DomainException>(() => TrackInAsync("L0005", 10, "SPT-01", Machine));
+        var create = await Assert.ThrowsAsync<DomainException>(() => new LotService(db, new RecordingGateway()).CreateLotAsync(25, Machine));
+        var trackIn = await Assert.ThrowsAsync<DomainException>(() => TrackInAsync("L0005", 10, "SPT-01", Machine));
+        var typed = await Assert.ThrowsAsync<DomainException>(() => TrackOutAsync("L0004", 2600m, Machine));
 
-        await TrackOutAsync("L0004", 2600m, Machine);
+        Assert.Equal("The role Equipment is not allowed to create a lot.", create.Message);
+        Assert.Equal("The role Equipment is not allowed to track a lot in.", trackIn.Message);
+        Assert.Equal("The role Equipment is not allowed to track a lot out.", typed.Message);
+        Assert.Equal(LotStatus.InProcess, (await LoadLotAsync("L0004")).Status);
 
-        var lot = await LoadLotAsync("L0004");
+        await MoveL0005ToStep20Async();
+        await TrackInAsync("L0005", 20, "SPT-02");
+        await ReportAsync("L0005", 1000m);
+
+        var lot = await LoadLotAsync("L0005");
         var trackOut = lot.Events.OrderBy(e => e.Id).Last(e => e.Type == LotEventType.TrackOut);
         Assert.Equal("SPT-02", trackOut.UserName);
         Assert.Equal(EventSource.Equipment, trackOut.Source);
@@ -220,10 +258,10 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
     {
         await MoveL0005ToStep20Async();
         await TrackInAsync("L0005", 20, "SPT-02");
-        await TrackOutAsync("L0005", 1030m);
+        await ReportAsync("L0005", 1030m);
 
         await using var db = database.CreateContext();
-        var badges = await new LotService(db).GetBadgeCountsAsync();
+        var badges = await new LotService(db, new RecordingGateway()).GetBadgeCountsAsync();
 
         Assert.Equal(new BadgeCounts(HeldLots: 3, BlockedMachines: 1), badges);
     }
@@ -241,7 +279,7 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
     {
         rowVersion ??= (await LoadLotAsync(lotNumber)).RowVersion;
         await using var db = database.CreateContext();
-        await new LotService(db).TrackInAsync(lotNumber, stepSequence, machineCode, rowVersion, actor ?? Operator);
+        await new LotService(db, new RecordingGateway()).TrackInAsync(lotNumber, stepSequence, machineCode, rowVersion, actor ?? Operator);
     }
 
     private async Task<TrackOutOutcome> TrackOutAsync(
@@ -249,7 +287,17 @@ public class LotServiceTests(MesTestDatabase database) : IAsyncLifetime
     {
         rowVersion ??= (await LoadLotAsync(lotNumber)).RowVersion;
         await using var db = database.CreateContext();
-        return await new LotService(db).TrackOutAsync(lotNumber, measurement, rowVersion, actor ?? Operator);
+        return await new LotService(db, new RecordingGateway()).TrackOutAsync(lotNumber, measurement, rowVersion, actor ?? Operator);
+    }
+
+    // R13, Q13: SPT-02 reports its own result (S6F11), through the method the message handler calls.
+    private async Task<TrackOutOutcome> ReportAsync(string lotNumber, decimal measurement, SaveProbe? probe = null)
+    {
+        var lot = await LoadLotAsync(lotNumber);
+        await using var db = probe is null ? database.CreateContext() : new LotServiceCalls(database).CreateContext(probe);
+        var report = SecsMessage.ProcessComplete("SPT-02", lot.Id, lotNumber, measurement);
+        return await new LotService(db, new RecordingGateway()).ReportProcessCompleteAsync(report, Machine)
+            ?? throw new InvalidOperationException($"{lotNumber} was not in process on SPT-02.");
     }
 
     private async Task<Lot> LoadLotAsync(string lotNumber)

@@ -158,6 +158,25 @@ public class Lot
             throw new DomainException("Only a lot that is in process can be tracked out.");
         }
 
+        var machine = GetLoaded(CurrentEquipment);
+
+        // R3: a simulated machine reports its own measurement (S6F11), under its own code. Nobody may
+        // type one in for it.
+        if (machine.IsSimulated && (source != EventSource.Equipment || userName != machine.Code))
+        {
+            throw new DomainException(
+                $"{machine.Code} reports the measurement itself (S6F11). It cannot be entered by hand. Wait for the machine to report.");
+        }
+
+        // R3, Q13: the other way round, only a simulated machine reports at all. On a simulated
+        // machine the check above already refuses any code but its own, so a machine reports only its
+        // own runs.
+        if (source == EventSource.Equipment && !machine.IsSimulated)
+        {
+            throw new DomainException(
+                $"{userName} cannot report a measurement for {LotNumber}. The lot runs on {machine.Code}, and only a simulated machine reports its own runs.");
+        }
+
         // R3: SQL Server would round 1015.00004 to 1015.0000. The history would then show a value
         // inside spec with the result Fail.
         if (decimal.Round(measurement, MeasurementDecimals) != measurement)
@@ -171,7 +190,6 @@ public class Lot
         }
 
         var step = GetLoaded(CurrentStep);
-        var machine = GetLoaded(CurrentEquipment);
 
         // R3: the version the lot started with, not the one that is active now.
         var version = GetLoaded(CurrentRecipeVersion);
@@ -234,6 +252,28 @@ public class Lot
 
         var reason = $"Containment: this lot also ran on {machine.Code}, which just failed {failedLotNumber}. Check it before it continues.";
         PutOnHold(HoldKind.Containment, reason, reason, machine, utcNow);
+        return true;
+    }
+
+    // R13: a machine's report (S6F11) only counts while the lot is still running on that machine.
+    // After an alarm (R14) or any other change the lot is no longer InProcess there, and the late
+    // report changes nothing.
+    public bool IsInProcessOn(Equipment machine)
+    {
+        return Status == LotStatus.InProcess && CurrentEquipmentId == machine.Id;
+    }
+
+    // R14: a lot that is running on a machine with an alarm is held, because its run cannot be
+    // trusted. It stays at the same step. Returns true when the lot was held.
+    public bool HoldForAlarm(Equipment machine, string alarmText, DateTime utcNow)
+    {
+        if (!IsInProcessOn(machine))
+        {
+            return false;
+        }
+
+        var reason = $"Equipment alarm on {machine.Code}: {alarmText}. The run was interrupted.";
+        PutOnHold(HoldKind.EquipmentAlarm, reason, reason, machine, utcNow);
         return true;
     }
 

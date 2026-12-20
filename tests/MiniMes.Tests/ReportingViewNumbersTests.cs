@@ -271,12 +271,12 @@ public class ReportingViewNumbersTests(MesTestDatabase database) : IAsyncLifetim
 
     private static ToolsPage NewToolsPage(MesDbContext db)
     {
-        return new ToolsPage(new ReportingService(db), new LotService(db), new CurrentUser(new HttpContextAccessor()));
+        return new ToolsPage(new ReportingService(db), new LotService(db, new RecordingGateway()), new CurrentUser(new HttpContextAccessor()));
     }
 
     private static LotsPage NewLotsPage(MesDbContext db)
     {
-        return new LotsPage(new LotService(db), new ReportingService(db), new CurrentUser(new HttpContextAccessor()));
+        return new LotsPage(new LotService(db, new RecordingGateway()), new ReportingService(db), new CurrentUser(new HttpContextAccessor()));
     }
 
     private async Task<List<string>> ReadWipViewAsync()

@@ -244,6 +244,8 @@ public class LotRulesEdgeCaseTests
     [InlineData(1030, MeasurementResult.Fail)]
     public void R3_TrackOut_WarningAndFailEvents_AlsoCarryRecipeLimitsUserAndTime(int measurement, MeasurementResult expected)
     {
+        // R3, Q13: only a simulated machine reports its own value, as SPT-02 is in the seed data.
+        _line.Spt02.IsSimulated = true;
         var lot = _line.CreateLotAtStep20("L0006");
         _line.TrackIn(lot, 20, _line.Spt02);
 

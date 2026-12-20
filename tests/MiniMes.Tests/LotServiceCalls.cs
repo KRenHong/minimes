@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
 using MiniMes.Web.Domain;
+using MiniMes.Web.Equipment;
 using MiniMes.Web.Services;
 
 namespace MiniMes.Tests;
@@ -15,7 +16,7 @@ public class LotServiceCalls(MesTestDatabase database)
     public async Task<string> CreateLotAsync(int waferCount, Actor? actor = null)
     {
         await using var db = database.CreateContext();
-        var lot = await new LotService(db).CreateLotAsync(waferCount, actor ?? Operator);
+        var lot = await new LotService(db, new RecordingGateway()).CreateLotAsync(waferCount, actor ?? Operator);
         return lot.LotNumber;
     }
 
@@ -24,15 +25,31 @@ public class LotServiceCalls(MesTestDatabase database)
     {
         var rowVersion = (await LoadLotAsync(lotNumber)).RowVersion;
         await using var db = database.CreateContext();
-        await new LotService(db).TrackInAsync(lotNumber, stepSequence, machineCode, rowVersion, actor ?? Operator);
+        await new LotService(db, new RecordingGateway()).TrackInAsync(lotNumber, stepSequence, machineCode, rowVersion, actor ?? Operator);
     }
 
+    // Without an actor, the track-out goes the way production allows (R3, Q13): the operator types the
+    // value on a normal machine; a simulated machine (SPT-02) reports it in an S6F11, through the same
+    // LotService method that the message handler calls. With an actor, it is always the typed track-out,
+    // so a test can show who is refused there.
     public async Task<TrackOutOutcome> TrackOutAsync(
         string lotNumber, decimal measurement, Actor? actor = null, SaveProbe? probe = null)
     {
-        var rowVersion = (await LoadLotAsync(lotNumber)).RowVersion;
+        var lot = await LoadLotAsync(lotNumber);
         await using var db = probe is null ? database.CreateContext() : CreateContext(probe);
-        return await new LotService(db).TrackOutAsync(lotNumber, measurement, rowVersion, actor ?? Operator);
+        var service = new LotService(db, new RecordingGateway());
+
+        if (actor is null && lot.CurrentEquipment is { IsSimulated: true } machine)
+        {
+            var report = SecsMessage.ProcessComplete(machine.Code, lot.Id, lot.LotNumber, measurement);
+            var machineActor = new Actor(machine.Code, UserRole.Equipment, EventSource.Equipment);
+
+            // Null would mean the report changed nothing; a test that tracks out expects a track-out.
+            return await service.ReportProcessCompleteAsync(report, machineActor)
+                ?? throw new InvalidOperationException($"{lotNumber} was not in process on {machine.Code}.");
+        }
+
+        return await service.TrackOutAsync(lotNumber, measurement, lot.RowVersion, actor ?? Operator);
     }
 
     public async Task RunStepAsync(string lotNumber, int stepSequence, string machineCode, decimal measurement)

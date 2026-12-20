@@ -32,10 +32,10 @@ public class DispositionConflictTests(MesTestDatabase database) : IAsyncLifetime
         var lotInFirst = await first.Lots.SingleAsync(l => l.LotNumber == "L0005");
         var lotInSecond = await second.Lots.SingleAsync(l => l.LotNumber == "L0005");
 
-        await new LotService(first).DecideAsync(
+        await new LotService(first, new RecordingGateway()).DecideAsync(
             "L0005", DispositionAction.Release, "First", lotInFirst.RowVersion, DispositionCalls.Engineer);
         var afterFirst = await _lots.ReadEverythingAsync();
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second).DecideAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second, new RecordingGateway()).DecideAsync(
             "L0005", DispositionAction.Scrap, "Second", lotInSecond.RowVersion, DispositionCalls.Engineer));
 
         Assert.Equal(DispositionCalls.ChangedBySomeoneElse, exception.Message);
@@ -53,9 +53,9 @@ public class DispositionConflictTests(MesTestDatabase database) : IAsyncLifetime
         await first.Lots.SingleAsync(l => l.LotNumber == "L0005");
         var lotInSecond = await second.Lots.SingleAsync(l => l.LotNumber == "L0005");
 
-        var request = await new LotService(first).RequestDispositionAsync(
+        var request = await new LotService(first, new RecordingGateway()).RequestDispositionAsync(
             "L0005", DispositionAction.Release, "Looks fine", DispositionCalls.Assistant);
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second).DecideAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second, new RecordingGateway()).DecideAsync(
             "L0005", DispositionAction.Scrap, "Second", lotInSecond.RowVersion, DispositionCalls.Engineer));
 
         Assert.Equal(DispositionCalls.ChangedBySomeoneElse, exception.Message);
@@ -73,7 +73,7 @@ public class DispositionConflictTests(MesTestDatabase database) : IAsyncLifetime
 
         await _calls.DecideAsync("L0005", DispositionAction.Scrap, "First");
         var afterFirst = await _lots.ReadEverythingAsync();
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second).RequestDispositionAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(second, new RecordingGateway()).RequestDispositionAsync(
             "L0005", DispositionAction.Release, "Looks fine", DispositionCalls.Assistant));
 
         Assert.Equal(DispositionCalls.ChangedBySomeoneElse, exception.Message);

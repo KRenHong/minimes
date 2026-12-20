@@ -31,8 +31,8 @@ pick them up. A line is ticked when the later task has done it.
 
 ## From Task 04
 
-- [ ] **Task 06:** the blocked banner on Tools always says "after an out-of-spec result". Add the text
-      for an alarm (R14).
+- [x] **Task 06:** the blocked banner on Tools always says "after an out-of-spec result". Add the text
+      for an alarm (R14). Done: "after an equipment alarm (S5F1)", with the alarm text as the reason.
 - [ ] **Task 07:** remove `SimulateAiRequestTests.cs` together with the "Simulate AI request" button that
       it tests.
 - [ ] **Not planned (known limit):** machines have no `RowVersion`. An old Tools tab can clear a newer
@@ -59,3 +59,43 @@ pick them up. A line is ticked when the later task has done it.
       running lots and its delete can leave a lot `InProcess` on a machine that is no longer
       qualified for that step (R16). Same kind of gap as the R17 count.
 - [ ] **Optional:** `tests/SaveSpy.cs` repeats much of `SaveProbe.cs` and uses `eventData.Context!`.
+
+## From Task 06
+
+- [ ] **Not planned (known limit):** an S6F11 is matched to the lot, not to one particular run. If an
+      engineer cleared SPT-02, released the lot and tracked it in again before an interrupted run's late
+      S6F11 arrived (within the run time of 5 s), that late report would track out the new run. A real
+      host matches a report to its command (for example with a data ID).
+- [ ] **Not planned (known limit):** the simulator keeps its pending runs in memory. After an app
+      restart a lot that was InProcess on SPT-02 never gets its S6F11. The way out in this demo: an
+      engineer sends an alarm (S5F1), which holds the lot (EquipmentAlarm), then clears SPT-02 and
+      releases the lot to run the step again.
+- [ ] **Not planned (known limit):** a machine report (S6F11 or S5F1) whose save fails is tried once
+      more only after an R7 conflict. A rule refusal or another error (e.g. the database) is not
+      retried, because such an error can come after the commit. Before a second try or the fallback
+      the handler checks whether the message is already stored (same machine, code and receipt
+      time); if it is not, only the message is stored and answered. The app log has the reason, but
+      no page shows it. For an S6F11 the lot then stays InProcess on SPT-02 with no pending run; for
+      an S5F1 SPT-02 is not blocked. The way out is the same as above: an engineer sends an alarm,
+      clears SPT-02 and releases the lot. Tests: `EquipmentHandlerRetryTests`,
+      `EquipmentHandlerRetryEdgeTests`.
+- [ ] **Later (nit):** with no panel open, the Lots page still reloads every 2 s while a lot runs on
+      SPT-02, so a wafer count being typed into "New lot" is lost. Fix: no refresh when no panel is
+      open (the open SPT-02 lot panel keeps it).
+- [ ] **Later (nit):** on the Equipment page a machine blocked by both a failed measurement and an
+      alarm shows the two reasons run together in one box. Put each in its own `<div>`, as Tools does.
+- [ ] **Later (nit):** `BlockedMachine.Reason` is no longer used by the app, only by three older
+      tests. Say "kept for the older tests" in its comment, or move those tests to
+      `FailReason`/`AlarmReason`.
+- [ ] **Later (nit, tester's files):** `tests/MiniMes.Tests/TestApp.cs:23` (`GetConnectionString()!`)
+      and `tests/MiniMes.Tests/EquipmentRunEdgeTests.cs:63` (`Measurement!.Value`) still use `!`;
+      use `?? throw` and `Assert.NotNull`.
+- [ ] **Not planned (known limit):** a received message is recognised by its machine, stream,
+      function and receipt time (100 ns, `datetime2`), instead of SECS "system bytes", so no column
+      was added. The handler takes one message at a time, so two messages cannot share a receipt
+      time in practice. A real host would store the system bytes.
+- [ ] **Not planned (known limit):** the simulator accepts a start command (S2F42) only for a lot
+      in process on that machine with the recipe version in the command. It does not send a refusal (a real machine
+      answers S2F42 with HCACK other than 0); it only writes a log line, and the lot stays InProcess
+      with no run. Way out: alarm, clear, release, as above. This only happens if the database
+      changes between the MES's save and the simulator's read.

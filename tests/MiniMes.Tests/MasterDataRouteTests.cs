@@ -78,7 +78,7 @@ public class MasterDataRouteTests(MesTestDatabase database) : IAsyncLifetime
         await CallAsync(s => s.AddStepAsync(Check(sequence, "CHECK-NEW"), Engineer));
 
         await using var db = database.CreateContext();
-        var route = await new LotService(db).GetRouteAsync();
+        var route = await new LotService(db, new RecordingGateway()).GetRouteAsync();
         var order = new List<int>();
         for (var step = route.GetFirstStep(); step is not null; step = route.GetNextStep(step))
         {
@@ -128,7 +128,7 @@ public class MasterDataRouteTests(MesTestDatabase database) : IAsyncLifetime
         await _lots.TrackOutAsync("L0004", 2600m);
 
         await using var db = database.CreateContext();
-        var history = await new LotService(db).GetLotHistoryAsync("L0001");
+        var history = await new LotService(db, new RecordingGateway()).GetLotHistoryAsync("L0001");
         Assert.NotNull(history);
         var step40Events = history.Lot.Events.Where(e => e.RouteStep?.Sequence == 40).ToList();
         Assert.NotEmpty(step40Events);

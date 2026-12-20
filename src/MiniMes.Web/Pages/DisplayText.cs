@@ -1,5 +1,6 @@
 using System.Globalization;
 using MiniMes.Web.Domain;
+using MiniMes.Web.Equipment;
 
 namespace MiniMes.Web.Pages;
 
@@ -26,6 +27,12 @@ public static class DisplayText
         return utc.ToLocalTime().ToString("dd MMM HH:mm", CultureInfo.InvariantCulture);
     }
 
+    // For the message log, where messages are seconds apart.
+    public static string TimeWithSeconds(DateTime utc)
+    {
+        return utc.ToLocalTime().ToString("dd MMM HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
     public static string EventType(LotEventType type)
     {
         return type switch
@@ -47,6 +54,11 @@ public static class DisplayText
             Domain.HoldKind.EquipmentAlarm => "Equipment alarm",
             _ => kind.ToString()
         };
+    }
+
+    public static string NextResult(SimulatedResult result)
+    {
+        return result == SimulatedResult.OutOfSpec ? "Out of spec" : result.ToString();
     }
 
     public static string Status(LotStatus status)

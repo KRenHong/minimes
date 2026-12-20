@@ -27,7 +27,6 @@ public class LotServiceRoleTests(MesTestDatabase database) : IAsyncLifetime
     [InlineData(UserRole.Engineer, "create")]
     [InlineData(UserRole.Engineer, "track in")]
     [InlineData(UserRole.Engineer, "track out")]
-    [InlineData(UserRole.Equipment, "track out")]
     public async Task R9_AllowedRole_DoesTheActionUnderItsOwnName(UserRole role, string action)
     {
         var actor = ActorFor(role);
@@ -42,6 +41,10 @@ public class LotServiceRoleTests(MesTestDatabase database) : IAsyncLifetime
     [Theory]
     [InlineData(UserRole.Equipment, "create")]
     [InlineData(UserRole.Equipment, "track in")]
+
+    // Q13: a machine never types a value; its only track-out is its own S6F11 report
+    // (EquipmentReportTests).
+    [InlineData(UserRole.Equipment, "track out")]
     [InlineData(UserRole.Assistant, "create")]
     [InlineData(UserRole.Assistant, "track in")]
     [InlineData(UserRole.Assistant, "track out")]

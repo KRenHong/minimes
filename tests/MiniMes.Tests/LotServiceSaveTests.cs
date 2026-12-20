@@ -106,14 +106,14 @@ public class LotServiceSaveTests(MesTestDatabase database) : IAsyncLifetime
         var create = new SaveProbe();
         await using (var db = _calls.CreateContext(create))
         {
-            await new LotService(db).CreateLotAsync(25, LotServiceCalls.Operator);
+            await new LotService(db, new RecordingGateway()).CreateLotAsync(25, LotServiceCalls.Operator);
         }
 
         var trackIn = new SaveProbe();
         var rowVersion = (await _calls.LoadLotAsync("L0006")).RowVersion;
         await using (var db = _calls.CreateContext(trackIn))
         {
-            await new LotService(db).TrackInAsync("L0006", 10, "SPT-01", rowVersion, LotServiceCalls.Operator);
+            await new LotService(db, new RecordingGateway()).TrackInAsync("L0006", 10, "SPT-01", rowVersion, LotServiceCalls.Operator);
         }
 
         var trackOut = new SaveProbe();
@@ -134,7 +134,7 @@ public class LotServiceSaveTests(MesTestDatabase database) : IAsyncLifetime
         var before = await _calls.ReadEverythingAsync();
 
         await using var db = database.CreateContext();
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db).TrackInAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db, new RecordingGateway()).TrackInAsync(
             "L0005", 10, "SPT-01", staleRowVersion, LotServiceCalls.Operator));
 
         Assert.Equal(ChangedBySomeoneElse, exception.Message);
@@ -156,7 +156,7 @@ public class LotServiceSaveTests(MesTestDatabase database) : IAsyncLifetime
         var before = await _calls.ReadEverythingAsync();
 
         await using var db = database.CreateContext();
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db).TrackOutAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db, new RecordingGateway()).TrackOutAsync(
             "L0004", measurement, staleRowVersion, LotServiceCalls.Operator));
 
         Assert.Equal(ChangedBySomeoneElse, exception.Message);
@@ -170,7 +170,7 @@ public class LotServiceSaveTests(MesTestDatabase database) : IAsyncLifetime
         var before = await _calls.ReadEverythingAsync();
 
         await using var db = database.CreateContext();
-        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db).TrackInAsync(
+        var exception = await Assert.ThrowsAsync<DomainException>(() => new LotService(db, new RecordingGateway()).TrackInAsync(
             "L0005", 10, "SPT-01", [], LotServiceCalls.Operator));
 
         Assert.Equal(ChangedBySomeoneElse, exception.Message);

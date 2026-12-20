@@ -58,7 +58,7 @@ public class DispositionCalls(MesTestDatabase database)
     {
         rowVersion ??= await GetRowVersionAsync(lotNumber);
         await using var db = CreateContext(probe);
-        await new LotService(db).DecideAsync(lotNumber, action, reason, rowVersion, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).DecideAsync(lotNumber, action, reason, rowVersion, actor ?? Engineer);
     }
 
     public async Task<int> RequestAsync(
@@ -66,7 +66,7 @@ public class DispositionCalls(MesTestDatabase database)
         Actor? actor = null, SaveProbe? probe = null)
     {
         await using var db = CreateContext(probe);
-        var request = await new LotService(db).RequestDispositionAsync(lotNumber, action, reason, actor ?? Assistant);
+        var request = await new LotService(db, new RecordingGateway()).RequestDispositionAsync(lotNumber, action, reason, actor ?? Assistant);
         return request.Id;
     }
 
@@ -74,20 +74,20 @@ public class DispositionCalls(MesTestDatabase database)
     {
         var rowVersion = await GetRowVersionAsync(lotNumber);
         await using var db = CreateContext(probe);
-        await new LotService(db).ApproveRequestAsync(requestId, rowVersion, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).ApproveRequestAsync(requestId, rowVersion, actor ?? Engineer);
     }
 
     public async Task RejectAsync(int requestId, string lotNumber, Actor? actor = null, SaveProbe? probe = null)
     {
         var rowVersion = await GetRowVersionAsync(lotNumber);
         await using var db = CreateContext(probe);
-        await new LotService(db).RejectRequestAsync(requestId, rowVersion, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).RejectRequestAsync(requestId, rowVersion, actor ?? Engineer);
     }
 
     public async Task ClearAsync(string machineCode, string comment, Actor? actor = null, SaveProbe? probe = null)
     {
         await using var db = CreateContext(probe);
-        await new LotService(db).ClearMachineAsync(machineCode, comment, actor ?? Engineer);
+        await new LotService(db, new RecordingGateway()).ClearMachineAsync(machineCode, comment, actor ?? Engineer);
     }
 
     public async Task<DispositionRequest> LoadRequestAsync(int requestId)

@@ -28,7 +28,7 @@ public class ToolsPageTests(MesTestDatabase database) : IAsyncLifetime
     {
         await using var db = database.CreateContext();
         var page = new IndexModel(
-            new ReportingService(db), new LotService(db), new CurrentUser(new HttpContextAccessor()));
+            new ReportingService(db), new LotService(db, new RecordingGateway()), new CurrentUser(new HttpContextAccessor()));
 
         await page.OnGetAsync("SPT-03", chosenStep, version: null);
 

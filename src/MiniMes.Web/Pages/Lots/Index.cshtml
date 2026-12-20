@@ -5,6 +5,13 @@
     ViewData["Subtitle"] = "Create lots and move them through the route, one step at a time.";
 }
 
+@section Head {
+    @if (Model.RefreshWhileRunning)
+    {
+        <meta http-equiv="refresh" content="@PageRefresh.SecondsFor(TempData)" />
+    }
+}
+
 <div class="row row-cards mb-3" id="kpis">
     <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Work in progress</div><div class="kpi" id="kpi-wip">@Model.Kpis.Wip</div><div class="text-secondary small">Waiting or in process</div></div></div></div>
     <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Lots on hold</div><div class="kpi kpi-hold" id="kpi-hold">@Model.Kpis.OnHold</div><div class="text-secondary small">An engineer decides</div></div></div></div>
@@ -171,17 +178,32 @@
                         <div class="col-6"><div class="fact fact-control"><div>Control limits (warn if outside)</div><strong>@DisplayText.Number(version.Lcl)–@DisplayText.Number(version.Ucl) @version.Unit</strong></div></div>
                     </div>
 
-                    <form method="post" asp-page-handler="TrackOut" id="track-out">
-                        <input type="hidden" name="lotNumber" value="@runningLot.LotNumber" />
-                        @* R7: which version of the lot this form was drawn from. *@
-                        <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(runningLot.RowVersion)" />
+                    @if (runningLot.CurrentEquipment.IsSimulated)
+                    {
+                        @* R3, R13: the machine reports the measurement itself (S6F11), so there is no input. *@
+                        <div class="waiting-report" id="waiting-report">
+                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                            Waiting for @runningLot.CurrentEquipment.Code to report (S6F11)…
+                        </div>
+                        <p class="text-secondary small mt-2 mb-0">
+                            The MES sent the start command (S2F41) with @version.Recipe.Name v@(version.Version). The machine tracks the lot out
+                            by itself when the run is done. This page reloads every few seconds.
+                        </p>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="TrackOut" id="track-out">
+                            <input type="hidden" name="lotNumber" value="@runningLot.LotNumber" />
+                            @* R7: which version of the lot this form was drawn from. *@
+                            <input type="hidden" name="rowVersion" value="@Convert.ToBase64String(runningLot.RowVersion)" />
 
-                        <label for="measurement" class="form-label">@version.MeasurementName (@version.Unit)</label>
-                        <input id="measurement" name="measurement" type="text" inputmode="decimal" autocomplete="off" required
-                               placeholder="e.g. @DisplayText.Number(version.Target)" class="form-control mb-3" />
+                            <label for="measurement" class="form-label">@version.MeasurementName (@version.Unit)</label>
+                            <input id="measurement" name="measurement" type="text" inputmode="decimal" autocomplete="off" required
+                                   placeholder="e.g. @DisplayText.Number(version.Target)" class="form-control mb-3" />
 
-                        <button type="submit" class="btn btn-primary w-100">Track out</button>
-                    </form>
+                            <button type="submit" class="btn btn-primary w-100">Track out</button>
+                        </form>
+                    }
                 }
                 else
                 {

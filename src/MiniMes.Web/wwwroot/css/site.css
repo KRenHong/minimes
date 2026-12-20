@@ -115,3 +115,14 @@
 .swatch-OnHold { background: #b42318; }
 .swatch-Warning { background: #e8922a; }
 .swatch-Fail { background: #8f1f14; }
+
+/* Equipment page (Task 06). A simulated machine has its own badge, in the colour of the Equipment source. */
+.chip-simulated { background: #d5f2ef; color: #115e59; }
+.machine-reason { padding: 0.5rem 0.6rem; border-radius: 8px; background: #fde8e7; color: #8f1f14; font-size: 0.8125rem; }
+.direction { white-space: nowrap; font-size: 0.8125rem; }
+.direction-out { color: #1d4ed8; }
+.direction-in { color: #115e59; }
+.message-body { overflow-wrap: anywhere; min-width: 16rem; }
+
+/* Lots page: the track-out panel while a simulated machine runs the lot. */
+.waiting-report { padding: 0.6rem; border-radius: 8px; background: #d5f2ef; color: #115e59; font-weight: 500; }

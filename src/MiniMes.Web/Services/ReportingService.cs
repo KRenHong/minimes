@@ -85,8 +85,10 @@ public class ReportingService(MesDbContext db)
             .ToList();
     }
 
-    // R5: the machines that wait for a check, with the completed lots to review. The lots are a
+    // R5, R14: the machines that wait for a check, with the completed lots to review. The lots are a
     // query, not stored state, so they disappear from the page when the machine is cleared.
+    // The reasons are the newest Blocked event and the newest Alarm event that no Cleared event came
+    // after ("still open"). A machine can have both: it failed a lot, then reported an alarm.
     public async Task<List<BlockedMachine>> GetBlockedMachinesAsync()
     {
         return await db.Equipment
@@ -95,7 +97,14 @@ public class ReportingService(MesDbContext db)
             .Select(machine => new BlockedMachine(
                 machine.Code,
                 machine.Events
-                    .Where(e => e.Type != EquipmentEventType.Cleared)
+                    .Where(e => e.Type == EquipmentEventType.Blocked
+                        && !machine.Events.Any(c => c.Type == EquipmentEventType.Cleared && c.Id > e.Id))
+                    .OrderByDescending(e => e.Id)
+                    .Select(e => e.Comment)
+                    .FirstOrDefault(),
+                machine.Events
+                    .Where(e => e.Type == EquipmentEventType.Alarm
+                        && !machine.Events.Any(c => c.Type == EquipmentEventType.Cleared && c.Id > e.Id))
                     .OrderByDescending(e => e.Id)
                     .Select(e => e.Comment)
                     .FirstOrDefault(),
