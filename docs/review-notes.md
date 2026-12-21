@@ -24,8 +24,10 @@ pick them up. A line is ticked when the later task has done it.
 
 ## From Task 03
 
-- [ ] **Task 08:** remove the unused template files: `Pages/Shared/_ValidationScriptsPartial.cshtml`
-      and the jQuery folders in `wwwroot/lib`. The layout no longer loads them.
+- [x] **Task 08:** remove the unused template files: `Pages/Shared/_ValidationScriptsPartial.cshtml`
+      and the jQuery folders in `wwwroot/lib`. The layout no longer loads them. Done: a search found no
+      reference in the layout, the pages or the tests (only Bootstrap's optional `window.jQuery` check
+      inside `tabler.min.js`); the three folders and the partial are deleted, and the old URLs give 404.
 - [ ] **Not planned (known limit):** only `Lots` has a `RowVersion`, as PLAN.md section 4 says. A
       track-in saved at the same instant as a Fail on that machine would not notice the block.
 - [ ] **Optional:** `LotServiceTests.cs` has private helpers that repeat `LotServiceCalls.cs`.
