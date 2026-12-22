@@ -21,6 +21,7 @@ Then review: run the checks yourself, read the diff, read `docs/explain/task-NN.
 | 06 | Simulated machine (SECS/GEM style) + Equipment page |
 | 07 | MCP read and write tools + resource + prompt → `git tag demo-v2` |
 | 08 | Demo reset script, README, final polish (no new features) |
+| 08b | Separate Dashboard page, tidy Lots page (asked for by the owner after Task 08; no new features) |
 | 09 | Optional: Sentry + OpenTelemetry → Grafana Cloud |
 
 Run the tasks in order. Do not start a task until the previous one's checks pass and it is
@@ -81,7 +82,7 @@ minimes/   (repo root)
     Services/      LotService, MasterDataService, ReportingService, CurrentUser (role cookie)
     Equipment/     IEquipmentGateway, SimulatedEquipmentGateway, EquipmentSimulator
                    (BackgroundService), EquipmentMessageHandler, SecsMessage (record)
-    Pages/         Shared/_Layout, Lots/, Holds/, History/, Tools/, MasterData/, Equipment/
+    Pages/         Shared/_Layout, Dashboard/, Lots/, Holds/, History/, Tools/, MasterData/, Equipment/
     Mcp/           LotTools.cs, DispositionTools.cs, MesResources.cs, MesPrompts.cs
     Observability/ (Task 09 only) MesMetrics.cs, MesActivity.cs
     wwwroot/lib/tabler/
@@ -245,21 +246,32 @@ track-outs also get matching S2F41/S2F42/S6F11/S6F12 rows in `EquipmentMessages`
 
 ## 7. Screens (match `docs/ui-prototype.dc.html` where it covers them)
 
-Shared layout: dark sidebar (Lots, Holds with held-count badge, Lot history, Tools & SPC
-with blocked-machine badge, **Equipment**, **Master data**), header with page title, role
-switch and clock, one message banner (green ok, red error, amber warning) using `TempData`
+Shared layout: dark sidebar (**Dashboard**, Lots, Holds with held-count badge, Lot history,
+Tools & SPC with blocked-machine badge, **Equipment**, **Master data**), header with page title,
+role switch and clock, one message banner (green ok, red error, amber warning) using `TempData`
 after each POST (Post/Redirect/Get).
 
-- **Lots** (`/Lots`): four KPI cards (WIP, on hold, completed, machines needing a check);
-  three charts as inline SVG computed server-side (WIP by step stacked by status; results by
-  machine stacked Pass/Warning/Fail; track-outs per hour); new-lot form; lots table with
-  status chip and status-dependent actions (Track in / Track out / Decide hold / History);
-  track-in panel (step and machine dropdowns showing all options so rejections can be
-  demonstrated); track-out panel showing spec limits, control limits, recipe name and version
+(Task 08b, decided by the owner after using the app: the KPI cards and charts moved from the Lots
+page to their own Dashboard page, which is now the home page; the Lots page lost its route table
+and got a tidy table with fixed action slots.)
+
+- **Dashboard** (`/Dashboard`, the home page: `/` redirects here): read-only for every role.
+  Four KPI cards (WIP, on hold, completed, machines needing a check); three charts as inline
+  SVG computed server-side (WIP by step stacked by status; results by machine stacked
+  Pass/Warning/Fail; track-outs per hour).
+- **Lots** (`/Lots`), the work page, full width: new-lot form; lots table with status chip and
+  status-dependent actions in two fixed slots per row, so every row lines up (slot 1: Track in /
+  Track out / Decide hold, the same width, empty for Completed and Scrapped lots; slot 2: History);
+  numbers right-aligned, lot numbers in monospace, fixed column widths. Only when a lot is chosen
+  (`/Lots?lot=L0006&panel=in|out`) a panel appears above the table (no empty placeholder
+  otherwise): track-in panel (step and machine dropdowns showing all options so rejections can
+  be demonstrated); track-out panel showing spec limits, control limits, recipe name and version
   and a measurement input. **On a simulated machine** the track-out panel shows "Waiting for
-  SPT-02 to report (S6F11)…" and no input; the page refreshes every 2 seconds while any lot
-  is `InProcess` on a simulated machine (`<meta http-equiv="refresh">` is fine).
-  Route master-data table (read-only here).
+  SPT-02 to report (S6F11)…" and no input; while any lot is `InProcess` on a simulated machine
+  the page refreshes itself (`<meta http-equiv="refresh">` is fine): every 2 seconds, or after
+  6 seconds on the page right after an action, so its banner can be read; not while a form panel
+  is open (track-in, or track-out on a normal machine), so nothing typed is lost. The route is
+  shown on Master data, not here.
 - **Holds** (`/Holds`): held-lot cards with hold kind and reason; AI requests list (approve /
   reject); disposition panel (Release / Rework only when allowed / Scrap, reason textarea).
 - **Lot history** (`/History/{lotNumber}`): lot picker, summary, full event table (time,
@@ -500,6 +512,20 @@ steps) still works.
 connection"), `docs/demo-script.md` placeholder. No new features.
 
 Checks: reset script run twice; full demo flow from a clean reset.
+
+### Task 08b — Separate Dashboard, tidy Lots page
+
+Asked for by the owner after using the app (no new feature, no business-rule or model change).
+Section 7 describes the result. His five points: (1) a Dashboard page, the home page and first
+sidebar item, with the four KPI cards and three charts moved from Lots, read-only for every role;
+(2) Lots as the full-width work page, the track-in/out panel only for a chosen lot, with no empty
+placeholder; (3) an Actions column with two fixed slots so every row lines up; (4) no route table
+on Lots (Master data has it); (5) consistent tables: numbers right-aligned, lot numbers in
+monospace, fixed column widths.
+
+Checks: page tests for the redirect, the Dashboard numbers, the Lots table slots and the panel;
+headless browser at about 1568, 1280 and 1024 px wide (buttons line up, no sideways scrolling,
+the table does not move when a panel opens); full demo flow from a clean reset.
 
 ### Task 09 — Optional: Sentry + OpenTelemetry → Grafana Cloud
 

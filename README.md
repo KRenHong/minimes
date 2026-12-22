@@ -39,7 +39,7 @@ From the repo root:
 dotnet run --project src/MiniMes.Web
 ```
 
-Then open **http://localhost:5080** (it redirects to `/Lots`). Stop the app with `Ctrl+C`.
+Then open **http://localhost:5080** (it redirects to the Dashboard, `/Dashboard`). Stop the app with `Ctrl+C`.
 
 On startup the app applies any missing migrations to the database `MiniMes` and, if the database is
 empty, adds the demo data: lots L0001 to L0005 (two completed, L0003 waiting at step 30, L0004 in
@@ -105,12 +105,13 @@ takes a few minutes.
 
 | Page | URL | What it shows |
 |---|---|---|
-| Lots | `/Lots` | KPI cards, three charts, new-lot form, lots table, track-in and track-out panels, the route |
+| Dashboard (home page) | `/Dashboard` | KPI cards (WIP, on hold, completed, machines needing a check) and three charts; read-only |
+| Lots | `/Lots` | New-lot form, lots table with the actions for each lot, and the track-in or track-out panel of the chosen lot |
 | Holds | `/Holds` | Held lots, the decision panel (release, rework, scrap), requests from the AI assistant |
 | Lot history | `/History/L0001` | Every event of a lot, with the recipe version and limits that applied at the time |
 | Tools & SPC | `/Tools` | Blocked machines, yield by machine, control chart with mean, std dev and Cpk |
 | Equipment | `/Equipment` | Machine status, SPT-02's simulator controls, the SECS/GEM-style message log |
-| Master data | `/MasterData` | Route steps, recipe versions, machine qualification |
+| Master data | `/MasterData` | Route steps, recipe versions with their limits, machine qualification |
 
 The role switch at the top right picks who you are:
 

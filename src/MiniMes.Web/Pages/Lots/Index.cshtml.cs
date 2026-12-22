@@ -5,26 +5,27 @@ using MiniMes.Web.Services;
 
 namespace MiniMes.Web.Pages.Lots;
 
+// The work page: the new-lot form, the lots table and, for one chosen lot, the track-in or track-out
+// panel. The numbers and charts are on the Dashboard (Task 08b).
 // Every POST ends with a redirect (Post/Redirect/Get), so reloading the page never repeats it.
 // The message for the user travels to the next page in TempData, and _Layout shows it.
-public class IndexModel(LotService lotService, ReportingService reportingService, CurrentUser currentUser) : PageModel
+public class IndexModel(LotService lotService, CurrentUser currentUser) : PageModel
 {
     private const string TrackInPanel = "in";
     private const string TrackOutPanel = "out";
 
     public List<Lot> Lots { get; private set; } = [];
+
+    // Only the track-in panel needs the machines, so they are loaded only when it is shown.
     public List<Domain.Equipment> Machines { get; private set; } = [];
 
-    // "null!": OnGetAsync always fills this in before the page is drawn.
+    // "null!": OnGetAsync always fills this in before the page is drawn (a POST that fits no handler
+    // is redirected by OnPost, so the page is never drawn without it). The new-lot form names the
+    // product and first step, and the track-in panel lists every step.
     public Domain.Route Route { get; private set; } = null!;
 
-    // The cards and the three charts at the top.
-    public KpiCounts Kpis { get; private set; } = null!;
-    public List<WipCount> WipByStep { get; private set; } = [];
-    public List<MachineYield> Yields { get; private set; } = [];
-    public List<HourCount> TrackOutsPerHour { get; private set; } = [];
-
-    // The lot in the side panel. At most one of these two is set.
+    // The lot in the panel above the table. At most one of these two is set; with neither, there is
+    // no panel at all.
     public Lot? TrackInLot { get; private set; }
     public Lot? TrackOutLot { get; private set; }
 
@@ -55,24 +56,28 @@ public class IndexModel(LotService lotService, ReportingService reportingService
     public async Task OnGetAsync(string? lot, string? panel)
     {
         Lots = await lotService.GetLotsAsync();
-        Machines = await lotService.GetMachinesAsync();
         Route = await lotService.GetRouteAsync();
-
-        Kpis = await reportingService.GetKpiCountsAsync();
-        WipByStep = await reportingService.GetWipByStepAsync();
-        Yields = await reportingService.GetYieldByMachineAsync();
-        TrackOutsPerHour = await reportingService.GetTrackOutsPerHourAsync(DateTime.Now);
 
         // The status is checked too, because an old link may no longer fit the lot.
         var selectedLot = Lots.SingleOrDefault(l => l.LotNumber == lot);
         if (panel == TrackInPanel && selectedLot?.Status == LotStatus.Waiting)
         {
             TrackInLot = selectedLot;
+            Machines = await lotService.GetMachinesAsync();
         }
         else if (panel == TrackOutPanel && selectedLot?.Status == LotStatus.InProcess)
         {
             TrackOutLot = selectedLot;
         }
+    }
+
+    // A POST that fits no named handler (no "?handler=", or an unknown one, from a hand-made form)
+    // lands here: a handler without a name is used for every POST that no named handler fits. Without
+    // it, Razor Pages would draw the page without running OnGetAsync, Route would be null and the answer
+    // a 500. Like after every POST, redirect to the page itself. It changes nothing.
+    public IActionResult OnPost()
+    {
+        return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostCreateAsync(int? waferCount)

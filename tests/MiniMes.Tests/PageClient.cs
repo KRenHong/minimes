@@ -41,6 +41,19 @@ public class PageClient
         return _lastHtml;
     }
 
+    // Like PostAsync, for a form that sends one name several times (ticked checkboxes, e.g. "qualified").
+    public async Task<string> PostPairsAsync(string url, List<KeyValuePair<string, string>> fields)
+    {
+        var match = TokenPattern.Match(_lastHtml);
+        Assert.True(match.Success, "The last page has no antiforgery token. Load a page with a form first.");
+        var withToken = new List<KeyValuePair<string, string>>(fields) { new("__RequestVerificationToken", match.Groups[1].Value) };
+
+        var response = await _client.PostAsync(url, new FormUrlEncodedContent(withToken));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        _lastHtml = await response.Content.ReadAsStringAsync();
+        return _lastHtml;
+    }
+
     // Posts without any token. Returns only the status code.
     public async Task<HttpStatusCode> PostWithoutTokenAsync(string url, Dictionary<string, string> fields)
     {

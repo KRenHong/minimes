@@ -4,12 +4,13 @@ using MiniMes.Web.Services;
 
 namespace MiniMes.Web.Pages;
 
-// The role switch in the header posts here. This page never shows anything itself.
+// The role switch in the header posts here. This page never shows anything itself; without a page
+// to go back to, it sends the user to the home page ("/Index" redirects to the Dashboard).
 public class SwitchRoleModel : PageModel
 {
     public IActionResult OnGet()
     {
-        return RedirectToPage("/Lots/Index");
+        return RedirectToPage("/Index");
     }
 
     public IActionResult OnPost(UserRole role, string? returnUrl)
@@ -29,6 +30,6 @@ public class SwitchRoleModel : PageModel
             return LocalRedirect(returnUrl);
         }
 
-        return RedirectToPage("/Lots/Index");
+        return RedirectToPage("/Index");
     }
 }

@@ -143,18 +143,18 @@
         <div class="table-responsive">
             <table class="table table-sm table-vcenter card-table">
                 <thead>
-                    <tr><th>Version</th><th>LSL</th><th>LCL</th><th>Target</th><th>UCL</th><th>USL</th><th>Created</th><th>Status</th></tr>
+                    <tr><th>Version</th><th class="text-end">LSL</th><th class="text-end">LCL</th><th class="text-end">Target</th><th class="text-end">UCL</th><th class="text-end">USL</th><th>Created</th><th>Status</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var version in versions)
                     {
                         <tr id="version-@step.Sequence-@version.Version">
                             <td class="fw-bold">v@(version.Version)</td>
-                            <td>@DisplayText.Number(version.Lsl)</td>
-                            <td>@DisplayText.Number(version.Lcl)</td>
-                            <td>@DisplayText.Number(version.Target)</td>
-                            <td>@DisplayText.Number(version.Ucl)</td>
-                            <td>@DisplayText.Number(version.Usl)</td>
+                            <td class="text-end">@DisplayText.Number(version.Lsl)</td>
+                            <td class="text-end">@DisplayText.Number(version.Lcl)</td>
+                            <td class="text-end">@DisplayText.Number(version.Target)</td>
+                            <td class="text-end">@DisplayText.Number(version.Ucl)</td>
+                            <td class="text-end">@DisplayText.Number(version.Usl)</td>
                             <td class="text-nowrap"><span class="font-monospace">@version.CreatedBy</span> · @DisplayText.Time(version.CreatedAt)</td>
                             <td>
                                 @if (version.IsActive)
@@ -224,7 +224,7 @@
                                            checked="@machine.IsQualifiedFor(step)" aria-label="@machine.Code may run step @step.Sequence" />
                                     @if (running is not null)
                                     {
-                                        <div class="small text-secondary">@running.LotNumber running</div>
+                                        <div class="small text-secondary"><span class="font-monospace">@running.LotNumber</span> running</div>
                                     }
                                 </td>
                             }

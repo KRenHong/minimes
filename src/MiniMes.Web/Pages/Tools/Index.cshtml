@@ -74,7 +74,7 @@
         <div>
             <span class="font-monospace">@DisplayText.Time(warning.Timestamp)</span>
             Control-limit warning: @warning.MachineCode gave @warning.MeasurementName @DisplayText.Number(warning.Measurement) @warning.Unit
-            on @warning.LotNumber, inside spec but outside control limits @DisplayText.Number(warning.Lcl)–@DisplayText.Number(warning.Ucl). Check it for drift.
+            on <span class="font-monospace">@warning.LotNumber</span>, inside spec but outside control limits @DisplayText.Number(warning.Lcl)–@DisplayText.Number(warning.Ucl). Check it for drift.
         </div>
     </div>
 }
@@ -91,7 +91,7 @@
             <div class="table-responsive">
                 <table class="table table-sm table-vcenter card-table" id="yield">
                     <thead>
-                        <tr><th>Machine</th><th>Step</th><th>Runs</th><th>Pass</th><th>Warn</th><th>Fail</th><th>Yield</th><th>Status</th></tr>
+                        <tr><th>Machine</th><th>Step</th><th class="text-end">Runs</th><th class="text-end">Pass</th><th class="text-end">Warn</th><th class="text-end">Fail</th><th class="text-end">Yield</th><th>Status</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var row in Model.Yields)
@@ -100,11 +100,11 @@
                             <tr class="@(row.MachineCode == Model.SelectedMachine ? "table-active" : null)">
                                 <td><a class="btn btn-sm font-monospace text-nowrap" asp-page="/Tools/Index" asp-route-machine="@row.MachineCode" asp-route-step="@row.StepSequence">@row.MachineCode</a></td>
                                 <td>@row.StepSequence · @row.StepName</td>
-                                <td>@row.Runs</td>
-                                <td>@row.Pass</td>
-                                <td>@row.Warning</td>
-                                <td>@row.Fail</td>
-                                <td>@(row.YieldPercent is decimal percent ? $"{DisplayText.Number(Math.Round(percent, 1))}%" : "—")</td>
+                                <td class="text-end">@row.Runs</td>
+                                <td class="text-end">@row.Pass</td>
+                                <td class="text-end">@row.Warning</td>
+                                <td class="text-end">@row.Fail</td>
+                                <td class="text-end">@(row.YieldPercent is decimal percent ? $"{DisplayText.Number(Math.Round(percent, 1))}%" : "—")</td>
                                 <td><span class="chip @(isBlocked ? "chip-OnHold" : "chip-Completed")">@(isBlocked ? "Check required" : "Ready")</span></td>
                             </tr>
                         }

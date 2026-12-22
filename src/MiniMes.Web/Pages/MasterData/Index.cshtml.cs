@@ -31,6 +31,15 @@ public class IndexModel(MasterDataService masterDataService, LotService lotServi
         RenameStep = rename;
     }
 
+    // A POST that fits no named handler (no "?handler=", or an unknown one, from a hand-made form)
+    // lands here: a handler without a name is used for every POST that no named handler fits. Without
+    // it, Razor Pages would draw the page without running OnGetAsync, Route would be null and the answer
+    // a 500. Like after every POST, redirect to the page itself. It changes nothing.
+    public IActionResult OnPost()
+    {
+        return RedirectToPage();
+    }
+
     // R17
     public async Task<IActionResult> OnPostAddStepAsync(
         int? sequence, string? name, string? shortName, string? recipeName, string? measurementName, string? unit,

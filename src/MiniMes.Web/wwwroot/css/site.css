@@ -1,5 +1,9 @@
 /* Only what Tabler does not have. */
 
+/* Always keep room for the vertical scrollbar. Otherwise a page that grows taller than the window
+   (e.g. when the Lots panel opens) gets a scrollbar, and everything moves about 15 px to the left. */
+html { scrollbar-gutter: stable; }
+
 /* Lot status and measurement result. The name after "chip-" is the name of the enum member. */
 .chip {
   display: inline-block;
@@ -68,7 +72,7 @@
 .notice-warning { background: #fff4e0; border-color: #f3cf8f; color: #7a4300; }
 .notice-form { flex: 0 1 28rem; }
 
-/* The numbers at the top of the Lots page. */
+/* The numbers at the top of the Dashboard. */
 .kpi { font-size: 1.75rem; font-weight: 600; line-height: 1.3; }
 .kpi-hold { color: #b42318; }
 .kpi-completed { color: #17683a; }
@@ -126,3 +130,23 @@
 
 /* Lots page: the track-out panel while a simulated machine runs the lot. */
 .waiting-report { padding: 0.6rem; border-radius: 8px; background: #d5f2ef; color: #115e59; font-weight: 500; }
+
+/* Lots table (Task 08b). "fixed" makes the browser use the widths below instead of sizing each
+   column by its content, so the columns stay where they are whatever the lots are. "Current step"
+   has no width and takes the rest; a long step name may wrap there. The widths fit a 1024 px
+   window; under 44rem the table scrolls sideways (Tabler's table-responsive) instead of squeezing
+   the columns. */
+.lots-table { table-layout: fixed; min-width: 44rem; }
+.lots-table .col-lot { width: 5.5rem; }
+.lots-table .col-wafers { width: 5rem; }
+.lots-table .col-status { width: 7rem; }
+.lots-table .col-machine { width: 5.5rem; }
+/* 14rem = slots 6.5 + 0.5 gap + 5 = 12rem, plus 0.75rem + 1.25rem cell padding (0 slack): widen this
+   column whenever a slot below gets wider. */
+.lots-table .col-actions { width: 14rem; }
+
+/* The Actions column: two slots of fixed width in every row. Slot 1 holds the status action (Track
+   in, Track out or Decide hold) and stays empty, but keeps its width, for a completed or scrapped
+   lot. Slot 2 is always History. The buttons fill their slot (w-100), so they all have one width.
+   ".action-slot" (one slot) has no style of its own: it only marks the slot for the tests. */
+.action-slots { display: grid; grid-template-columns: 6.5rem 5rem; gap: 0.5rem; }

@@ -25,7 +25,10 @@ public class LocalAssetTests(MesTestDatabase database) : IAsyncLifetime
     // minimumFiles: a page with the layout loads at least Tabler CSS + JS and site CSS + JS; the
     // Error page has no layout and loads only Tabler's CSS. It keeps the test from passing on an
     // empty list.
+    // Task 08b: the Dashboard is a new page and the home page ("/" redirects to it).
     [Theory]
+    [InlineData("/", 4)]
+    [InlineData("/Dashboard", 4)]
     [InlineData("/Lots", 4)]
     [InlineData("/Lots?lot=L0005&panel=in", 4)]
     [InlineData("/Lots?lot=L0004&panel=out", 4)]

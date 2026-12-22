@@ -1,0 +1,50 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Subtitle"] = "The line at a glance. To create or move lots, open the Lots page.";
+}
+
+<div class="row row-cards mb-3" id="kpis">
+    <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Work in progress</div><div class="kpi" id="kpi-wip">@Model.Kpis.Wip</div><div class="text-secondary small">Waiting or in process</div></div></div></div>
+    <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Lots on hold</div><div class="kpi kpi-hold" id="kpi-hold">@Model.Kpis.OnHold</div><div class="text-secondary small">An engineer decides</div></div></div></div>
+    <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Completed</div><div class="kpi kpi-completed" id="kpi-completed">@Model.Kpis.Completed</div><div class="text-secondary small">All steps done</div></div></div></div>
+    <div class="col-sm-6 col-xl-3"><div class="card"><div class="card-body"><div class="text-secondary">Tools needing a check</div><div class="kpi kpi-check" id="kpi-check">@Model.Kpis.MachinesToCheck</div><div class="text-secondary small">Blocked machines</div></div></div></div>
+</div>
+
+<div class="row row-cards" id="charts">
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="card-title mb-1">WIP by step</h2>
+                <div class="text-secondary">Where the lots are on the route right now</div>
+                <partial name="_WipChart" model="Model.WipByStep" />
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="card-title mb-1">Results by machine</h2>
+                <div class="text-secondary">Every track-out: pass, warning or fail</div>
+                <partial name="_ResultsChart" model="Model.Yields" />
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h2 class="card-title mb-1">Track-outs per hour</h2>
+                <div class="text-secondary">Line throughput today, local time</div>
+                @if (Model.TrackOutsPerHour.Count == 0)
+                {
+                    <p class="text-secondary mt-3 mb-0">No track-outs yet today.</p>
+                }
+                else
+                {
+                    <partial name="_HourChart" model="Model.TrackOutsPerHour" />
+                }
+            </div>
+        </div>
+    </div>
+</div>

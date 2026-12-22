@@ -3,15 +3,16 @@ using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
 using MiniMes.Web.Domain;
 using MiniMes.Web.Services;
-using LotsPage = MiniMes.Web.Pages.Lots.IndexModel;
+using DashboardPage = MiniMes.Web.Pages.Dashboard.IndexModel;
 using ToolsPage = MiniMes.Web.Pages.Tools.IndexModel;
 
 namespace MiniMes.Tests;
 
 // PLAN.md section 8: the four views, read from a database built by the migrations. Every expected
 // number below is worked out by hand from the seed (PLAN.md section 6) and the runs of the test.
-// The Lots and Tools pages must show the same numbers as the views (Task 05: "the Tools page and
-// ReportingService read from the views").
+// The Dashboard and Tools pages must show the same numbers as the views (Task 05: "the Tools page and
+// ReportingService read from the views"). Task 08b moved the charts from the Lots page to the
+// Dashboard, so these assertions moved with them.
 [Collection(DatabaseCollection.Name)]
 public class ReportingViewNumbersTests(MesTestDatabase database) : IAsyncLifetime
 {
@@ -86,12 +87,12 @@ public class ReportingViewNumbersTests(MesTestDatabase database) : IAsyncLifetim
         var service = (await new ReportingService(db).GetYieldByMachineAsync()).Select(Describe).Order();
         var tools = NewToolsPage(db);
         await tools.OnGetAsync(null, null, null);
-        var lots = NewLotsPage(db);
-        await lots.OnGetAsync(null, null);
+        var dashboard = NewDashboardPage(db);
+        await dashboard.OnGetAsync();
 
         Assert.Equal(expected, service);
         Assert.Equal(expected, tools.Yields.Select(Describe).Order());
-        Assert.Equal(expected, lots.Yields.Select(Describe).Order());
+        Assert.Equal(expected, dashboard.Yields.Select(Describe).Order());
     }
 
     // A machine that ran a step keeps its runs in the view after it is unqualified for that step.
@@ -274,9 +275,9 @@ public class ReportingViewNumbersTests(MesTestDatabase database) : IAsyncLifetim
         return new ToolsPage(new ReportingService(db), new LotService(db, new RecordingGateway()), new CurrentUser(new HttpContextAccessor()));
     }
 
-    private static LotsPage NewLotsPage(MesDbContext db)
+    private static DashboardPage NewDashboardPage(MesDbContext db)
     {
-        return new LotsPage(new LotService(db, new RecordingGateway()), new ReportingService(db), new CurrentUser(new HttpContextAccessor()));
+        return new DashboardPage(new ReportingService(db));
     }
 
     private async Task<List<string>> ReadWipViewAsync()
@@ -288,13 +289,13 @@ public class ReportingViewNumbersTests(MesTestDatabase database) : IAsyncLifetim
             .ToList();
     }
 
-    // The Lots page chart and ReportingService: (step, waiting, in process, on hold) for every step.
+    // The Dashboard chart and ReportingService: (step, waiting, in process, on hold) for every step.
     private async Task AssertPagesShowWipAsync(List<(int, int, int, int)> expected)
     {
         await using var db = database.CreateContext();
         var service = await new ReportingService(db).GetWipByStepAsync();
-        var page = NewLotsPage(db);
-        await page.OnGetAsync(null, null);
+        var page = NewDashboardPage(db);
+        await page.OnGetAsync();
 
         Assert.Equal(expected, service.Select(w => (w.StepSequence, w.Waiting, w.InProcess, w.OnHold)).ToList());
         Assert.Equal(expected, page.WipByStep.Select(w => (w.StepSequence, w.Waiting, w.InProcess, w.OnHold)).ToList());

@@ -8,6 +8,7 @@
 
     (string Page, string Label, int Badge)[] links =
     [
+        ("/Dashboard/Index", "Dashboard", 0),
         ("/Lots/Index", "Lots", 0),
         ("/Holds/Index", "Holds", badges.HeldLots),
         ("/History/Index", "Lot history", 0),
@@ -43,7 +44,7 @@
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Show or hide the menu">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <a class="navbar-brand" asp-page="/Lots/Index">Mini MES</a>
+                <a class="navbar-brand" asp-page="/Dashboard/Index">Mini MES</a>
                 <div class="collapse navbar-collapse" id="sidebar-menu">
                     <ul class="navbar-nav">
                         @foreach (var link in links)
