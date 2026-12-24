@@ -4,6 +4,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Task 09: the name of this app's user-secrets folder (outside the repo, in the user profile).
+         The Sentry DSN and the Grafana OTLP token live there, never in a tracked file. -->
+    <UserSecretsId>minimes-web-6f1c2a4e-9b3d-4e7a-8c55-2d0f4b7e1a93</UserSecretsId>
+    <!-- Task 09: portable PDB files next to the DLL give Sentry the file name and line of each
+         stack frame. This is the SDK default; it is written here so the reason is visible. -->
+    <DebugType>portable</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +19,10 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+    <PackageReference Include="Sentry.AspNetCore" Version="7.1.0" />
   </ItemGroup>
 
 </Project>

@@ -370,8 +370,8 @@ Check commands: `npx @modelcontextprotocol/inspector` → connect to
 ## 11. Observability (Task 09, optional)
 
 The owner already has Sentry and Grafana Cloud accounts. Use a **new Sentry project**
-(`minimes-demo`) and a **new Grafana Cloud access-policy token** limited to writing metrics
-and traces. Free quotas are shared with his other projects, so keep volume tiny.
+(`minimes-demo`) and a **new Grafana Cloud access-policy token** limited to writing metrics,
+traces and logs. Free quotas are shared with his other projects, so keep volume tiny.
 
 - **Sentry**: `Sentry.AspNetCore`, DSN from user-secrets (`Sentry:Dsn`). Tags on errors:
   `lot`, `step`, `tool`, `source`, `mcp_tool`. Rule rejections, holds and equipment alarms
@@ -387,6 +387,12 @@ and traces. Free quotas are shared with his other projects, so keep volume tiny.
   **Never use a lot number as a metric label** (cardinality). Traces: ActivitySource
   `MiniMes`, one span per track-out, per equipment message and per MCP tool call, lot number
   as a span attribute.
+- **Logs** (owner's request of 2026-12-24): the app's `ILogger` lines also go to Grafana Cloud
+  through `builder.Logging.AddOpenTelemetry` and the same OTLP exporter (Grafana stores them in
+  Loki). Include the formatted message and scopes; `service.name` = `minimes`. Keep volume tiny:
+  `MiniMes` categories from Information, `Microsoft.*` and `System.*` from Warning. Structured
+  log lines for a track-out, a hold, an equipment message handled and an MCP tool call, with the
+  lot number as a structured property and rule IDs where relevant; no personal data.
 - Both must fail quietly offline: no exceptions, no slow pages.
 - `observability/dashboards/factory.json`: exported Grafana dashboard.
 
@@ -530,6 +536,9 @@ the table does not move when a panel opens); full demo flow from a clean reset.
 ### Task 09 — Optional: Sentry + OpenTelemetry → Grafana Cloud
 
 Section 11. Only after `demo-v2` is tagged and the demo has been rehearsed once.
+Owner's request of 2026-12-24: application logs go to Grafana Cloud too (OTLP logs, stored in
+Loki), next to the metrics and traces.
 
-Checks: `/debug/boom` appears in Sentry with tags; metrics visible in Grafana Explore;
-dashboard JSON exported; full demo flow still works with Wi-Fi off and no slowdown.
+Checks: `/debug/boom` appears in Sentry with tags; metrics visible in Grafana Explore; logs
+visible in Grafana Explore (Loki, `service_name="minimes"`); dashboard JSON exported; full demo
+flow still works with Wi-Fi off and no slowdown.

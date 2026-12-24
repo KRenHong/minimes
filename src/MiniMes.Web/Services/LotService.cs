@@ -1,18 +1,25 @@
+using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using MiniMes.Web.Data;
 using MiniMes.Web.Domain;
 using MiniMes.Web.Equipment;
+using MiniMes.Web.Observability;
 
 namespace MiniMes.Web.Services;
 
 // Every write method works the same way: check the role, load, let the domain apply its rules,
 // save once. The rules themselves are in the Domain folder.
 // The gateway is how the MES talks to the machines (R13).
-public class LotService(MesDbContext db, IEquipmentGateway gateway)
+// The logger is optional: the app's DI always passes one (Task 09 logs), while tests that build a
+// LotService by hand leave it out and get NullLogger, which throws every line away.
+public class LotService(MesDbContext db, IEquipmentGateway gateway, ILogger<LotService>? logger = null)
 {
     // SQL Server's error number for "Cannot insert duplicate key row ... with unique index".
     private const int DuplicateKeyError = 2601;
+
+    private readonly ILogger _logger = logger ?? NullLogger<LotService>.Instance;
 
     public async Task<Lot> CreateLotAsync(int waferCount, Actor actor)
     {
@@ -92,11 +99,16 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
     {
         CheckRole(actor, "track a lot out", UserRole.Operator, UserRole.Engineer);
 
+        // Task 09: one span per track-out (null when Grafana is off). "using" ends it at the return.
+        using var span = MesTelemetry.ActivitySource.StartActivity("track-out");
+
         var lot = await LoadLotAsync(lotNumber, rowVersion);
+        TagTrackOut(span, lot, actor);
         var outcome = await ApplyTrackOutAsync(lot, measurement, actor, DateTime.UtcNow);
 
         // R7: one save for the lot, its events, the contained lots and the blocked machine.
         await SaveAsync();
+        RecordTrackOut(span, outcome, measurement, actor);
         return outcome;
     }
 
@@ -124,8 +136,13 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
             return null;
         }
 
+        // Task 09: the track-out's own span, inside the span of the equipment message.
+        using var span = MesTelemetry.ActivitySource.StartActivity("track-out");
+        TagTrackOut(span, lot, actor);
+
         var outcome = await ApplyTrackOutAsync(lot, measurement, actor, utcNow);
         await SaveAsync();
+        RecordTrackOut(span, outcome, measurement, actor);
         return outcome;
     }
 
@@ -157,6 +174,11 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
         }
 
         await SaveAsync();
+
+        // Task 09: a business event, logged at Warning (below Error, so it never becomes a Sentry
+        // event). The alarm text comes from the machine, not from a person.
+        _logger.LogWarning("R14: alarm {Alarm} on {Tool}; machine blocked, lots held: {HeldLots}",
+            alarmText, machine.Code, heldLotNumbers);
         return heldLotNumbers;
     }
 
@@ -248,6 +270,10 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
         var machine = lot.HoldManually(reason, actor.UserName, actor.Source, DateTime.UtcNow);
 
         await SaveAsync();
+
+        // Task 09: the reason is free text typed by a person or the AI, so it is not logged.
+        _logger.LogWarning("R10: lot {LotNumber} put on a manual hold at step {Step} (source {Source})",
+            lot.LotNumber, lot.CurrentStep?.Sequence, actor.Source);
         return new ManualHoldOutcome(lot, machine?.Code);
     }
 
@@ -446,23 +472,64 @@ public class LotService(MesDbContext db, IEquipmentGateway gateway)
     {
         var route = await LoadRouteAsync(lot);
 
-        // Read now, because tracking out takes the lot off the machine.
+        // Read now, because tracking out takes the lot off the machine and moves it to the next step.
         var machine = lot.CurrentEquipment;
+        var stepSequence = lot.CurrentStep?.Sequence;
 
         var result = lot.TrackOut(measurement, route, actor.UserName, actor.Source, utcNow);
 
-        // TrackOut has just refused every lot without a machine, so this never happens. The check
-        // proves to the compiler that machine is not null from here on.
-        if (machine is null)
+        // TrackOut has just refused every lot without a machine or a step, so this never happens.
+        // The check proves to the compiler that neither is null from here on.
+        if (machine is null || stepSequence is null)
         {
-            throw new InvalidOperationException($"{lot.LotNumber} was tracked out without a machine.");
+            throw new InvalidOperationException($"{lot.LotNumber} was tracked out without a machine or a step.");
         }
 
         var heldLotNumbers = result == MeasurementResult.Fail
             ? await HoldOtherLotsAsync(lot, machine, utcNow)
             : [];
 
-        return new TrackOutOutcome(result, lot, machine.Code, heldLotNumbers);
+        return new TrackOutOutcome(result, lot, machine.Code, heldLotNumbers, stepSequence.Value);
+    }
+
+    // Task 09: what is known about a track-out before it runs. On the span for Grafana, and on the
+    // Sentry scope, so a code error during this track-out shows these tags.
+    private static void TagTrackOut(Activity? span, Lot lot, Actor actor)
+    {
+        MesTelemetry.Tag(span, "lot", lot.LotNumber);
+        MesTelemetry.Tag(span, "step", lot.CurrentStep?.Sequence.ToString());
+        MesTelemetry.Tag(span, "tool", lot.CurrentEquipment?.Code);
+        MesTelemetry.Tag(span, "source", actor.Source.ToString());
+    }
+
+    // Task 09: called only after the save worked, so the count matches what is stored.
+    // The metric labels are step, tool, result and source, never the lot number (PLAN.md section 11).
+    private void RecordTrackOut(Activity? span, TrackOutOutcome outcome, decimal measurement, Actor actor)
+    {
+        var step = outcome.StepSequence.ToString();
+        var result = outcome.Result.ToString();
+        var source = actor.Source.ToString();
+
+        span?.SetTag("result", result);
+        MesTelemetry.TrackOuts.Add(1,
+            new KeyValuePair<string, object?>("step", step),
+            new KeyValuePair<string, object?>("tool", outcome.MachineCode),
+            new KeyValuePair<string, object?>("result", result),
+            new KeyValuePair<string, object?>("source", source));
+        MesTelemetry.Measurements.Record((double)measurement,
+            new KeyValuePair<string, object?>("step", step),
+            new KeyValuePair<string, object?>("tool", outcome.MachineCode));
+
+        // Structured logging: {LotNumber} etc. are named properties, not just text, so Grafana can
+        // filter on them. The user name is left out on purpose (no personal data in the logs).
+        _logger.LogInformation("R3: lot {LotNumber} tracked out of step {Step} on {Tool}: {Measurement} is {Result} (source {Source})",
+            outcome.Lot.LotNumber, outcome.StepSequence, outcome.MachineCode, measurement, result, source);
+
+        if (outcome.Result == MeasurementResult.Fail)
+        {
+            _logger.LogWarning("R5: lot {LotNumber} on hold after a Fail at step {Step}; {Tool} blocked, lots held for containment: {HeldLots}",
+                outcome.Lot.LotNumber, outcome.StepSequence, outcome.MachineCode, outcome.HeldLotNumbers);
+        }
     }
 
     private async Task<Domain.Equipment> FindMachineAsync(string machineCode)

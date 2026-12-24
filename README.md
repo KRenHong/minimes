@@ -141,6 +141,34 @@ The server has 7 read tools (`get_lots_on_hold`, `get_lot_history`, `get_step_sp
 ask for a decision. It can never release, rework, scrap, track, approve or change anything else; an
 engineer decides its requests on the Holds page.
 
+## Observability (optional)
+
+The app can send code errors to **Sentry** and logs, metrics and traces to **Grafana Cloud** (OTLP).
+Both are off until you set their values. Values go in user-secrets (a file in your user profile, never
+in the repo) or in environment variables; never in `appsettings*.json`. From the repo root:
+
+```powershell
+dotnet user-secrets set "Sentry:Dsn" "<your DSN>" --project src/MiniMes.Web
+dotnet user-secrets set "OTEL_EXPORTER_OTLP_ENDPOINT" "<your OTLP endpoint>" --project src/MiniMes.Web
+dotnet user-secrets set "OTEL_EXPORTER_OTLP_HEADERS" "Authorization=Basic <base64 instanceId:token>" --project src/MiniMes.Web
+dotnet user-secrets set "OTEL_EXPORTER_OTLP_PROTOCOL" "http/protobuf" --project src/MiniMes.Web
+```
+
+- The OTLP endpoint is the one Grafana Cloud shows under *OpenTelemetry*, e.g.
+  `https://otlp-gateway-prod-<region>.grafana.net/otlp` (the app adds `/v1/logs`, `/v1/metrics`,
+  `/v1/traces`). `<base64 instanceId:token>` is the Base64 of `<instance id>:<access-policy token>`,
+  where the token may write metrics, logs and traces.
+- User-secrets are read only in the Development environment (the normal `dotnet run`). The tests never
+  read them and force both parts off.
+- As environment variables instead, the same names work, except that `:` becomes a double underscore:
+  `$env:Sentry__Dsn = "<your DSN>"`, `$env:OTEL_EXPORTER_OTLP_ENDPOINT = "<your OTLP endpoint>"`, and so on.
+- In Grafana: Explore → Loki, `{service_name="minimes"}` for the logs; metrics start with `mes_`.
+- In Development, `http://localhost:5080/debug/boom` throws a test exception for Sentry.
+
+To turn a part off, remove its value (`dotnet user-secrets remove "Sentry:Dsn" --project src/MiniMes.Web`,
+or `remove "OTEL_EXPORTER_OTLP_ENDPOINT"`), or `dotnet user-secrets clear --project src/MiniMes.Web` for
+both. Offline, the app works as before: sending fails quietly in the background.
+
 ## Demo flow
 
 1. Create a lot, track it in at step 10 on SPT-01, track out 201: it moves to step 20.

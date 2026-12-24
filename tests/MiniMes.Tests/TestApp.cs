@@ -29,6 +29,12 @@ public static class TestApp
             builder.UseSetting("ConnectionStrings:Mes", connection);
             builder.UseSetting("Simulator:RunDelaySeconds", runDelaySeconds.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Warning");
+
+            // Task 09: a test never sends anything to Sentry or Grafana, even on a PC where the owner
+            // has set the real values as environment variables. (User-secrets are not read at all
+            // here: ASP.NET Core loads them only in the Development environment.) Empty means off.
+            builder.UseSetting("Sentry:Dsn", "");
+            builder.UseSetting("OTEL_EXPORTER_OTLP_ENDPOINT", "");
         });
 
         // Reading Services starts the app. Never let a test touch any database but the test one.

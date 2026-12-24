@@ -1,7 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
 using MiniMes.Web.Equipment;
+using MiniMes.Web.Observability;
 using MiniMes.Web.Services;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Sentry.Extensions.Logging;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,7 +45,90 @@ builder.Services.AddMcpServer()
     .WithHttpTransport()
     .WithToolsFromAssembly()
     .WithResourcesFromAssembly()
-    .WithPromptsFromAssembly();
+    .WithPromptsFromAssembly()
+    // Task 09: a span, a count and a log line around every tool call (see McpToolTelemetry).
+    .WithRequestFilters(filters => filters.AddCallToolFilter(McpToolTelemetry.Wrap));
+
+// Task 09 (PLAN.md section 11), both parts optional. The secret values come from user-secrets (in
+// Development) or environment variables, never from appsettings*.json. When a value is empty, its
+// part is not registered at all: nothing is sent and nothing runs in the background.
+
+// Sentry: code errors with their stack trace. The DSN is the project's address and key.
+var sentryDsn = builder.Configuration["Sentry:Dsn"];
+if (!string.IsNullOrWhiteSpace(sentryDsn))
+{
+    builder.WebHost.UseSentry(options =>
+    {
+        options.Dsn = sentryDsn;
+
+        // No user names, cookies or IP addresses in Sentry.
+        options.SendDefaultPii = false;
+
+        // Log lines become Sentry events only at Error and above. Rule rejections, holds and alarms
+        // are logged at Information or Warning, so they are at most breadcrumbs (the trail of
+        // recent log lines attached to a real error), never an event of their own.
+        options.MinimumEventLevel = LogLevel.Error;
+        options.MinimumBreadcrumbLevel = LogLevel.Information;
+
+        // Rule rejections thrown as exceptions are dropped here (see SentryFilter).
+        options.SetBeforeSend(SentryFilter.DropBusinessEvents);
+
+        // EF Core's own Error line for a duplicate key (R1, R10, master data) comes before the service
+        // turns it into a rule's "no", so it is dropped here (see SentryFilter for why this is safe).
+        options.AddLogEntryFilter(SentryFilter.DropDatabaseCommandErrors);
+
+        // Keep the free quota for errors: no performance tracing and no metrics in Sentry. Traces
+        // and metrics go to Grafana through OpenTelemetry below.
+        options.TracesSampleRate = 0;
+        options.DisableSystemDiagnosticsMetricsIntegration();
+    });
+}
+
+// OpenTelemetry: logs, metrics and traces to Grafana Cloud over OTLP. The exporter reads
+// OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS and OTEL_EXPORTER_OTLP_PROTOCOL from
+// builder.Configuration itself (the package's README: "environment variable keys are retrieved using
+// IConfiguration"), so user-secrets work as well as real environment variables.
+var otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+{
+    builder.Services.AddOpenTelemetry()
+        // service.name, the label to filter on in Grafana: service_name="minimes".
+        .ConfigureResource(resource => resource.AddService("minimes"))
+        .WithMetrics(metrics => metrics
+            .AddMeter(MesTelemetry.Name)
+            .AddAspNetCoreInstrumentation())
+        .WithTracing(tracing => tracing
+            .AddSource(MesTelemetry.Name)
+            // Skip CSS, JS and image requests (their paths have a file extension): they would only
+            // use up the free quota.
+            .AddAspNetCoreInstrumentation(options =>
+                options.Filter = context => !Path.HasExtension(context.Request.Path.Value)))
+        // One exporter for all three signals; it adds /v1/logs, /v1/metrics, /v1/traces to the endpoint.
+        .UseOtlpExporter();
+
+    // PLAN.md section 11: send metrics every 5 seconds (the default is 60).
+    builder.Services.Configure<MetricReaderOptions>(options =>
+        options.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 5000);
+
+    // Logs: the same ILogger lines the console shows, also sent to Grafana (which stores them in
+    // Loki). Owner's request of 2026-12-24. IncludeFormattedMessage sends the finished sentence next
+    // to the named properties; IncludeScopes sends the scope values (e.g. the request id).
+    builder.Logging.AddOpenTelemetry(options =>
+    {
+        options.IncludeFormattedMessage = true;
+        options.IncludeScopes = true;
+    });
+
+    // Keep the volume tiny. These rules apply only to the OpenTelemetry logger, not the console:
+    // the app's own lines (category MiniMes...) from Information, everything else from Warning.
+    builder.Logging.AddFilter<OpenTelemetryLoggerProvider>(category: null, LogLevel.Warning);
+    builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("MiniMes", LogLevel.Information);
+    builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.Warning);
+    builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.Warning);
+
+    // Reads the lot counts for the two gauges every 5 s. Only needed when metrics are exported.
+    builder.Services.AddHostedService<LotCountSampler>();
+}
 
 var app = builder.Build();
 
@@ -73,6 +163,12 @@ app.MapRazorPages()
 
 // Task 07: the MCP endpoint, e.g. http://localhost:5080/mcp.
 app.MapMcp("/mcp");
+
+// Task 09: a test exception for Sentry. Development only: elsewhere the address gives 404.
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/debug/boom", DebugBoom.Throw);
+}
 
 app.Run();
 

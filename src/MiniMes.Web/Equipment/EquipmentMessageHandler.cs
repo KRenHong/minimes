@@ -1,5 +1,7 @@
 using MiniMes.Web.Domain;
+using MiniMes.Web.Observability;
 using MiniMes.Web.Services;
+using Sentry;
 
 namespace MiniMes.Web.Equipment;
 
@@ -18,11 +20,31 @@ public class EquipmentMessageHandler(
             // "with" makes a copy of the record with that one property set.
             var message = sent with { ReceivedAtUtc = DateTime.UtcNow };
 
+            // Task 09. A web request gets its own Sentry scope from Sentry's middleware; this loop
+            // has no request, so it opens one scope per message by hand. Without it, the tags of one
+            // message would stay on the shared scope and show up on later, unrelated errors.
+            // Both "using" lines end at the end of this loop pass. Both do nothing when Sentry or
+            // Grafana is off (PushScope returns an empty scope, StartActivity returns null).
+            using var sentryScope = SentrySdk.PushScope();
+            using var span = MesTelemetry.ActivitySource.StartActivity("equipment message");
+            MesTelemetry.Tag(span, "tool", message.EquipmentCode);
+            MesTelemetry.Tag(span, "source", "Equipment");
+            MesTelemetry.Tag(span, "lot", message.ReadText("lot"));
+            span?.SetTag("stream_function", message.Code);
+            MesTelemetry.EquipmentMessages.Add(1,
+                new KeyValuePair<string, object?>("tool", message.EquipmentCode),
+                new KeyValuePair<string, object?>("stream_function", message.Code));
+
             // An exception that leaves ExecuteAsync stops the whole app. A message from an unknown
             // machine, or one that breaks a rule, is logged here, and the loop goes on.
             try
             {
                 await HandleAsync(message, stoppingToken);
+
+                // Getting here means the message is in the log (R8). It does not mean it was applied:
+                // a refused report is stored alone, and ApplyReportAsync has already logged why.
+                logger.LogInformation("{StreamFunction} from {Tool} received and stored (lot {LotNumber})",
+                    message.Code, message.EquipmentCode, message.ReadText("lot") ?? "-");
             }
             catch (DomainException exception)
             {
