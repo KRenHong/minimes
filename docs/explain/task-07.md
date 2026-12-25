@@ -39,7 +39,8 @@ from Task 04 and its test are gone: the real tool replaces it.
   keeps the machine blocked (the same rule as Tools & SPC). Each list at most 50, newest first. For the
   completed lots, "newest" means **the lot that completed last** (its Completed event); Tools & SPC still
   lists the same lots by lot number.
-- **Missing arguments.** The SDK lists `lotNumber` and `machineCode` as required. An argument that is
+- **Missing arguments.** (Since the check after Task 09, `McpArgumentCheck` answers a left-out argument first, with a clear message.)
+  The SDK lists `lotNumber` and `machineCode` as required. An argument that is
   left out is refused by the SDK (a generic tool error). An argument sent as JSON `null` or `""` is passed
   through, so `McpInput` checks it: it now gets "Give a lot number, e.g. L0003." / "Give a machine code,
   e.g. SPT-02." instead of "There is no lot .".

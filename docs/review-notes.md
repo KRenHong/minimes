@@ -150,9 +150,8 @@ pick them up. A line is ticked when the later task has done it.
 
 ## From Task 09
 
-- [ ] **Owner check:** set the real Sentry DSN and Grafana OTLP values (README "Observability (optional)"),
-      then confirm `/debug/boom` in Sentry (file and line, tags), logs in Grafana Explore
-      (`{service_name="minimes"}`), `mes_*` metrics and track-out traces, and a Wi-Fi-off demo run.
+- [x] **Owner check, done 2026-12-25:** real keys set; Sentry accepted `/debug/boom`; logs visible in Grafana.
+- [ ] **Owner check:** `mes_*` metrics and track-out traces in Grafana Explore, and a Wi-Fi-off demo run.
 - [ ] **Owner check:** export the Grafana dashboard to `observability/dashboards/factory.json`.
 - [ ] **Later (nit):** `docs/explain/task-09.md:238/246`: the first fake-receiver output still shows the old
       "handled" log text (real output from before the rename); add a note that the line now reads
@@ -160,5 +159,4 @@ pick them up. A line is ticked when the later task has done it.
 - [ ] **Later (nit):** `SentryFilter.cs:26`: move the public const `DatabaseCommandCategory` to the top of
       the class, and add one comment line that the unused `eventId`/`exception` parameters are required by
       Sentry's filter signature.
-- [ ] **Known limit:** the MCP SDK's own Error log for input it cannot bind (not an `McpException`) still
-      reaches Sentry; accepted as low priority.
+- [x] **Done 2026-12-25:** a malformed AI call no longer reaches Sentry (`McpArgumentCheck`).

@@ -49,9 +49,8 @@ be exported from the owner's real Grafana once data arrives (owner check, sectio
   value, and `NullLogger` (the framework's do-nothing logger) is the standard way to say it. The other
   choice was to edit 70 test lines for a parameter none of those tests checks. In production DI always
   passes the real logger, so the default is never used there.
-- **Known small gap, accepted:** the MCP SDK also logs at Error when the AI sends input that cannot be
-  bound at all (e.g. a number where a text is expected). That is not an `McpException`, so it would reach
-  Sentry. It needs a broken AI client, so it stays low priority.
+- **A malformed AI call is refused before the SDK can throw** (`McpArgumentCheck`, a second call-tool
+  filter). See "After the live check" at the end.
 - **No Sentry performance tracing, no Sentry metrics** (`TracesSampleRate = 0`,
   `DisableSystemDiagnosticsMetricsIntegration()`): the free quota is for errors, traces go to Grafana.
 - **`OpenTelemetry.Instrumentation.Http` was not added.** The app makes no outgoing HTTP calls of its own,
@@ -107,6 +106,12 @@ be exported from the owner's real Grafana once data arrives (owner check, sectio
 - Wraps the SDK's call-tool handler: starts the span `mcp tool call`, tags `mcp_tool`, `source=Mcp`, `lot`
   (from the `lotNumber` argument, only if it is short like a lot number), counts the call with
   `tool` and `outcome` (`ok` or `error`), and logs one structured line. The reason text is not logged.
+
+**`src/MiniMes.Web/Mcp/McpArgumentCheck.cs`** (new, after the live check)
+- A second call-tool filter, inside `McpToolTelemetry`: compares the arguments with the tool's own JSON
+  schema (the `required` list, and `string` or `integer`) before the SDK reads them.
+- A missing or wrong-typed argument gets a tool error that names it, for example "The argument machineCode
+  is missing. The machine code, e.g. SPT-02." `null` and "" for a text still go to `McpInput`.
 
 **`src/MiniMes.Web/Observability/DebugBoom.cs`** (new)
 - Throws an `InvalidOperationException` from its own file, so the stack trace in Sentry points here.
@@ -356,3 +361,34 @@ receiver: 3 x /v1/metrics  1 x /v1/traces  1 x /v1/logs  -- Sentry envelopes: 0
 
 (The banner count is approximate: the 48 requests share one cookie jar, so TempData banners can cross.
 The 42 SaveChangesFailed lines are the exact count of refused saves.)
+
+## After the live check (2026-12-25)
+
+With the real accounts connected, Sentry got the `/debug/boom` error and Grafana showed the logs. It also
+showed a gap: `get_equipment_status` called without `machineCode` became a Sentry issue. The MCP SDK throws
+an `ArgumentException` for that and logs it at Error, although it is the caller's mistake, not a bug here.
+
+- **Why not a Sentry filter?** A real bug in a tool can throw the same exception type, so a filter would hide
+  real errors. `McpArgumentCheck` refuses the call first, so nothing is thrown or logged at Error.
+- **Second benefit:** the AI is told which argument to correct. Before, it only read "An error occurred
+  invoking 'get_equipment_status'."
+- **Laravel comparison:** a FormRequest: `required|string` or `required|integer` checked before the controller
+  runs. The rules here come from the tool's own schema, so a new tool is
+  covered too, as long as its parameters have a `[Description]`, as all do now.
+- **Tests:** `McpArgumentCheckTests` (14 cases): 9 bad calls get a clear message and log nothing at Error,
+  4 good calls still work, and a refused call still counts as `outcome=error` in Grafana. With the check
+  taken out, the 9 bad-call cases fail.
+
+```text
+> dotnet build MiniMes.slnx
+    0 Warning(s)
+    0 Error(s)
+> dotnet test (run in seven parts, by class name, because the PC was low on memory)
+145 + 110 + 99 + 278 + 166 + 208 + 93 = 1099 passed, 0 failed, 0 skipped
+
+Live app with the real Sentry key set:
+get_equipment_status {}                   -> isError: The argument machineCode is missing. The machine code, e.g. SPT-02.
+get_step_spec {"stepSequence":"abc"}      -> isError: The argument stepSequence must be a whole number. ...
+get_equipment_status {"machineCode":"SPT-02"} -> ok
+Sentry events captured: 0   error lines: 0
+```

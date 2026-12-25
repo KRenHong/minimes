@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiniMes.Web.Data;
 using MiniMes.Web.Equipment;
+using MiniMes.Web.Mcp;
 using MiniMes.Web.Observability;
 using MiniMes.Web.Services;
 using OpenTelemetry;
@@ -46,8 +47,12 @@ builder.Services.AddMcpServer()
     .WithToolsFromAssembly()
     .WithResourcesFromAssembly()
     .WithPromptsFromAssembly()
-    // Task 09: a span, a count and a log line around every tool call (see McpToolTelemetry).
-    .WithRequestFilters(filters => filters.AddCallToolFilter(McpToolTelemetry.Wrap));
+    // Task 09: a span, a count and a log line around every tool call (see McpToolTelemetry), then a check
+    // of the arguments (see McpArgumentCheck). The first filter is the outermost, so a refused call is
+    // counted and logged as well.
+    .WithRequestFilters(filters => filters
+        .AddCallToolFilter(McpToolTelemetry.Wrap)
+        .AddCallToolFilter(McpArgumentCheck.Wrap));
 
 // Task 09 (PLAN.md section 11), both parts optional. The secret values come from user-secrets (in
 // Development) or environment variables, never from appsettings*.json. When a value is empty, its
